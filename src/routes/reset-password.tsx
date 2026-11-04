@@ -1,11 +1,8 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { FlowLeadsLogo } from "@/components/FlowLeadsLogo";
-import { Eye, EyeOff } from "lucide-react";
+import { FlowLogoMark } from "@/components/home-publica/HomeIcons";
+import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
@@ -27,11 +24,12 @@ function ResetPasswordPage() {
     setError(null);
     setInfo(null);
     setLoading(true);
+
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
-      setInfo("Senha atualizada. Redirecionando...");
-      setTimeout(() => navigate({ to: "/dashboard", replace: true }), 1000);
+      setInfo("Senha atualizada com sucesso! Redirecionando para o painel...");
+      setTimeout(() => navigate({ to: "/dashboard", replace: true }), 1200);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível atualizar a senha");
     } finally {
@@ -40,54 +38,86 @@ function ResetPasswordPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm space-y-6 rounded-xl border border-border bg-card p-8 shadow-[var(--shadow-card)]">
-        <div className="flex justify-center">
-          <FlowLeadsLogo className="h-10 w-auto" />
+    <div className="flex min-h-screen items-center justify-center bg-[#04060a] px-4 font-sans antialiased text-white relative overflow-hidden">
+      {/* Glow de fundo */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-96 w-96 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ff6200]/15 blur-[120px]"
+      />
+
+      <div className="w-full max-w-md space-y-6 rounded-3xl border border-white/[0.08] bg-[#070b13] p-8 sm:p-10 shadow-2xl backdrop-blur-md">
+        {/* Topo com Logo e voltar */}
+        <div className="flex items-center justify-between">
+          <Link
+            to="/auth"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" /> Voltar ao login
+          </Link>
+          <FlowLogoMark className="h-7 w-7" />
         </div>
-        <div className="text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">Defina uma nova senha</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Digite e confirme sua nova senha abaixo.
+
+        <div className="text-center space-y-1.5 pt-2">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+            Defina uma nova senha
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-400">
+            Digite sua nova credencial de acesso abaixo.
           </p>
         </div>
+
         <form onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="password">Nova senha</Label>
+            <label htmlFor="password" className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
+              Nova senha
+            </label>
             <div className="relative">
-              <Input
+              <input
                 id="password"
                 type={show ? "text" : "password"}
                 required
-                minLength={6}
+                minLength={8}
+                placeholder="Mínimo de 8 caracteres"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="pr-10"
+                className="w-full rounded-xl border border-white/10 bg-[#090d16] px-4 py-2.5 pr-11 text-sm text-white placeholder:text-slate-500 focus:border-[#ff6200] focus:outline-none focus:ring-1 focus:ring-[#ff6200]/50 transition-colors"
               />
               <button
                 type="button"
                 onClick={() => setShow((v) => !v)}
-                className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-white"
                 aria-label={show ? "Ocultar senha" : "Mostrar senha"}
               >
                 {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-            <label className="flex items-center gap-2 pt-1 text-xs text-muted-foreground select-none">
-              <input
-                type="checkbox"
-                checked={show}
-                onChange={(e) => setShow(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-border"
-              />
-              Mostrar senha
-            </label>
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          {info && <p className="text-sm text-emerald-600">{info}</p>}
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? "Atualizando..." : "Atualizar senha"}
-          </Button>
+
+          {error && (
+            <div className="rounded-xl border border-red-500/30 bg-red-950/40 p-3 text-xs text-red-300">
+              {error}
+            </div>
+          )}
+          {info && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/40 p-3 text-xs text-emerald-300">
+              {info}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ff6200] text-sm font-bold text-white shadow-[0_0_20px_rgba(255,98,0,0.35)] transition-all hover:bg-[#e05600] disabled:opacity-60 cursor-pointer"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Atualizando...</span>
+              </>
+            ) : (
+              "Atualizar senha"
+            )}
+          </button>
         </form>
       </div>
     </div>
