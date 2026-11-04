@@ -14,6 +14,8 @@ import { validarEmailAutentico } from "@/lib/email-validation";
 const authSearchSchema = z.object({
   mode: z.enum(["signin", "signup", "forgot"]).optional(),
   tab: z.string().optional(),
+  plano: z.string().optional(),
+  ciclo: z.string().optional(),
 });
 
 const cadastroSchema = z
