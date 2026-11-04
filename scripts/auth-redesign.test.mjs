@@ -82,3 +82,4 @@ assert.ok(resetCode.includes("#ff6200"), "Reset de senha deve usar a identidade 
 console.log("✅ 8. Tela de reset de senha alinhada ao design system preto e laranja");
 
 console.log("\n🎉 TODOS OS TESTES DE AUTENTICAÇÃO PASSARAM COM SUCESSO!\n");
+
