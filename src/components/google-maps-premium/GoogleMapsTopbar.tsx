@@ -68,8 +68,15 @@ export function GoogleMapsTopbar({
 
         {/* Perfil do Usuário */}
         <ProfileAccessMenu
+          user={{
+            name,
+            email: user.email,
+            avatarUrl,
+            initials,
+            role,
+          }}
           isSuperAdmin={isSuperAdmin}
-          onOpenClientAccount={() => onOpenProfile?.()}
+          onOpenProfile={() => onOpenProfile?.()}
         >
           <button
             type="button"

@@ -1,16 +1,26 @@
 import { Bell, CalendarDays, ChevronDown, Command, Search } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ProfileAccessMenu } from "@/components/perfil/ProfileAccessMenu";
 
-interface DashboardHeaderProps {
+export interface DashboardHeaderProps {
   user: {
     name: string;
     avatarUrl: string;
     initials: string;
+    email?: string;
+    role?: string;
   };
   unreadNotifications: number;
+  onOpenProfile?: () => void;
+  isSuperAdmin?: boolean;
 }
 
-export function DashboardHeader({ user, unreadNotifications }: DashboardHeaderProps) {
+export function DashboardHeader({
+  user,
+  unreadNotifications,
+  onOpenProfile,
+  isSuperAdmin,
+}: DashboardHeaderProps) {
   return (
     <header className="flex min-h-15 items-center justify-between gap-4 border-b border-home-border bg-home-background px-4 sm:px-6 lg:px-7">
       <label className="relative hidden w-full max-w-117 sm:block">
@@ -45,12 +55,29 @@ export function DashboardHeader({ user, unreadNotifications }: DashboardHeaderPr
             <span className="absolute right-1.5 top-1.5 size-2 rounded-full border border-home-background bg-home-red" />
           ) : null}
         </button>
-        <Avatar className="size-9 border border-home-amber/40 bg-[#1e1509]">
-          <AvatarImage src={user.avatarUrl} alt={user.name} />
-          <AvatarFallback className="bg-[#1e1509] text-[11px] font-bold text-home-amber">
-            {user.initials || "MG"}
-          </AvatarFallback>
-        </Avatar>
+
+        {/* Perfil com Menu de Acesso, Visualização de Perfil e Botão Sair */}
+        <ProfileAccessMenu
+          user={user}
+          isSuperAdmin={isSuperAdmin}
+          onOpenProfile={onOpenProfile}
+          align="end"
+          side="bottom"
+        >
+          <button
+            type="button"
+            title={`${user.name} — Abrir opções do perfil`}
+            aria-label="Abrir opções do perfil"
+            className="flex cursor-pointer items-center rounded-full p-0.5 transition-all hover:ring-2 hover:ring-home-orange/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-home-orange"
+          >
+            <Avatar className="size-9 border border-home-amber/40 bg-[#1e1509] transition-transform hover:scale-105">
+              <AvatarImage src={user.avatarUrl} alt={user.name} />
+              <AvatarFallback className="bg-[#1e1509] text-[11px] font-bold text-home-amber">
+                {user.initials || "MG"}
+              </AvatarFallback>
+            </Avatar>
+          </button>
+        </ProfileAccessMenu>
       </div>
     </header>
   );

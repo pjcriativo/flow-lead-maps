@@ -226,6 +226,31 @@ function Dashboard() {
     } else if (isDashboardSection(secao)) selectSection(secao);
   }, [selectSection]);
 
+  useEffect(() => {
+    const handleUrlOrEvent = () => {
+      const params = new URLSearchParams(window.location.search);
+      const secao = params.get("secao");
+      if (secao === "configuracoes" || secao === "perfil" || secao === "settings") {
+        selectSection("settings");
+      } else if (isDashboardSection(secao)) {
+        selectSection(secao);
+      }
+    };
+
+    const handleCustomNav = (e: Event) => {
+      const custom = e as CustomEvent<DashboardSection>;
+      if (custom.detail) selectSection(custom.detail);
+    };
+
+    window.addEventListener("popstate", handleUrlOrEvent);
+    window.addEventListener("flow-navigate-section", handleCustomNav);
+
+    return () => {
+      window.removeEventListener("popstate", handleUrlOrEvent);
+      window.removeEventListener("flow-navigate-section", handleCustomNav);
+    };
+  }, [selectSection]);
+
   if (!userReady) return null;
 
   const userIniciais = (userProfile?.full_name || userProfile?.email || "U")
@@ -320,12 +345,15 @@ function Dashboard() {
           <HomePremiumView
             user={{
               name: userProfile?.full_name || "Marcos Gonçalves",
+              email: userProfile?.email || "marcosgflow@gmail.com",
               avatarUrl: userProfile?.avatar_url || "",
               initials: userIniciais,
             }}
+            isSuperAdmin={userProfile?.is_super_admin === true}
             unreadNotifications={naoLidas}
             onNewCampaign={() => handleNavClick("campanhas", "Campanhas")}
             onOpenLeads={() => selectSection("leads")}
+            onOpenProfile={() => selectSection("settings")}
           />
         )}
         {section === "buscar" && (

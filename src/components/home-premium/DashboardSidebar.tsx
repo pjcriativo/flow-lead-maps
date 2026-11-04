@@ -21,6 +21,7 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   ListChecks,
+  LogOut,
   Menu,
   MessagesSquare,
   Megaphone,
@@ -53,6 +54,7 @@ import {
 } from "react-icons/si";
 import type { IconType } from "react-icons";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { FlowLeadsLogo } from "@/components/FlowLeadsLogo";
 import { ProfileAccessMenu } from "@/components/perfil/ProfileAccessMenu";
@@ -932,62 +934,114 @@ function UserFooter({
     user.avatarUrl ||
     "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80";
 
+  const handleSignOut = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    try {
+      await supabase.auth.signOut();
+      window.location.href = "/auth";
+    } catch (err) {
+      console.error("Erro ao encerrar sessão:", err);
+      window.location.href = "/auth";
+    }
+  };
+
   if (isCollapsed) {
     return (
-      <ProfileAccessMenu
-        isSuperAdmin={isSuperAdmin}
-        onOpenClientAccount={() => onNavigate("settings", "Meu perfil")}
-        align="start"
-        side="right"
-      >
+      <div className="flex flex-col items-center border-t border-home-border/60 py-3 gap-2">
+        <ProfileAccessMenu
+          user={{
+            name: displayName,
+            email: displayEmail,
+            avatarUrl: avatarSrc,
+            initials: user.initials || "MG",
+          }}
+          isSuperAdmin={isSuperAdmin}
+          onOpenProfile={() => onNavigate("settings", "Meu perfil")}
+          align="start"
+          side="right"
+        >
+          <button
+            type="button"
+            title={`${displayName} (${displayEmail}) — Abrir perfil`}
+            aria-label="Abrir opções da conta"
+            className={cn(
+              "flex items-center justify-center p-1 rounded-xl text-center",
+              "cursor-pointer transition-colors hover:bg-home-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-home-orange",
+            )}
+          >
+            <Avatar className="size-8.5 shrink-0 border border-home-border">
+              <AvatarImage src={avatarSrc} alt={displayName} />
+              <AvatarFallback className="bg-home-surface-strong text-xs font-semibold text-home-foreground">
+                {user.initials || "MG"}
+              </AvatarFallback>
+            </Avatar>
+          </button>
+        </ProfileAccessMenu>
+
         <button
           type="button"
-          title={`${displayName} (${displayEmail})`}
-          aria-label="Abrir opções da conta"
-          className={cn(
-            "flex w-full items-center justify-center border-t border-home-border/60 py-3 text-center",
-            "cursor-pointer transition-colors hover:bg-home-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-home-orange",
-          )}
+          onClick={handleSignOut}
+          title="Sair da plataforma"
+          aria-label="Sair da plataforma"
+          className="flex size-8 items-center justify-center rounded-lg text-home-muted transition-colors hover:bg-rose-500/15 hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 cursor-pointer"
         >
-          <Avatar className="size-8.5 shrink-0 border border-home-border">
-            <AvatarImage src={avatarSrc} alt={displayName} />
-            <AvatarFallback className="bg-home-surface-strong text-xs font-semibold text-home-foreground">
-              MG
-            </AvatarFallback>
-          </Avatar>
+          <LogOut className="size-4" />
         </button>
-      </ProfileAccessMenu>
+      </div>
     );
   }
 
   return (
-    <ProfileAccessMenu
-      isSuperAdmin={isSuperAdmin}
-      onOpenClientAccount={() => onNavigate("settings", "Meu perfil")}
-      align="start"
-      side="right"
-    >
-      <button
-        type="button"
-        aria-label="Abrir opções da conta"
-        className={cn(
-          "flex w-full items-center gap-3 border-t border-home-border/60 px-4 py-3.5 text-left",
-          "cursor-pointer transition-colors hover:bg-home-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-home-orange",
-        )}
-      >
-        <Avatar className="size-9 shrink-0 border border-home-border">
-          <AvatarImage src={avatarSrc} alt={displayName} />
-          <AvatarFallback className="bg-home-surface-strong text-xs font-semibold text-home-foreground">
-            MG
-          </AvatarFallback>
-        </Avatar>
+    <div className="border-t border-home-border/60 bg-home-surface/20">
+      <div className="flex items-center justify-between gap-1 p-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold text-home-foreground">{displayName}</p>
-          <p className="truncate text-[10px] text-home-muted">{displayEmail}</p>
+          <ProfileAccessMenu
+            user={{
+              name: displayName,
+              email: displayEmail,
+              avatarUrl: avatarSrc,
+              initials: user.initials || "MG",
+            }}
+            isSuperAdmin={isSuperAdmin}
+            onOpenProfile={() => onNavigate("settings", "Meu perfil")}
+            align="start"
+            side="right"
+          >
+            <button
+              type="button"
+              aria-label="Abrir opções da conta"
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left",
+                "cursor-pointer transition-colors hover:bg-home-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-home-orange",
+              )}
+            >
+              <Avatar className="size-8.5 shrink-0 border border-home-border">
+                <AvatarImage src={avatarSrc} alt={displayName} />
+                <AvatarFallback className="bg-home-surface-strong text-xs font-semibold text-home-foreground">
+                  {user.initials || "MG"}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-home-foreground">{displayName}</p>
+                <p className="truncate text-[10px] text-home-muted">{displayEmail}</p>
+              </div>
+              <ChevronsUpDown className="size-3.5 shrink-0 text-home-muted" aria-hidden="true" />
+            </button>
+          </ProfileAccessMenu>
         </div>
-        <ChevronsUpDown className="size-3.5 shrink-0 text-home-muted" aria-hidden="true" />
-      </button>
-    </ProfileAccessMenu>
+
+        {/* Botão direto de Sair da plataforma */}
+        <button
+          type="button"
+          onClick={handleSignOut}
+          title="Sair da plataforma"
+          aria-label="Sair da plataforma"
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-home-muted transition-colors hover:bg-rose-500/15 hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 cursor-pointer"
+        >
+          <LogOut className="size-4" />
+        </button>
+      </div>
+    </div>
   );
 }
 

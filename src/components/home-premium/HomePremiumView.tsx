@@ -51,10 +51,13 @@ interface HomePremiumViewProps {
     name: string;
     avatarUrl: string;
     initials: string;
+    email?: string;
   };
   unreadNotifications: number;
   onNewCampaign: () => void;
   onOpenLeads: () => void;
+  onOpenProfile?: () => void;
+  isSuperAdmin?: boolean;
 }
 
 const PANEL_CLASS =
@@ -648,10 +651,17 @@ export function HomePremiumView({
   unreadNotifications,
   onNewCampaign,
   onOpenLeads,
+  onOpenProfile,
+  isSuperAdmin,
 }: HomePremiumViewProps) {
   return (
     <div className="min-h-svh bg-home-background text-home-foreground">
-      <DashboardHeader user={user} unreadNotifications={unreadNotifications} />
+      <DashboardHeader
+        user={user}
+        unreadNotifications={unreadNotifications}
+        onOpenProfile={onOpenProfile}
+        isSuperAdmin={isSuperAdmin}
+      />
       <main className="mx-auto max-w-[1600px] space-y-4 px-4 py-5 sm:px-6 lg:px-7">
         {/* Row 1: Greeting + Plan Banner */}
         <section className="grid gap-4 lg:grid-cols-[1fr_360px] xl:grid-cols-[1fr_400px]">
