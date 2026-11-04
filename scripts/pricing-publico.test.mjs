@@ -98,3 +98,4 @@ assert.ok(rotaPricingCode.includes("CtaPricingSection"), "Rota de pricing deve i
 console.log("✅ 9. Rota /pricing integra todos os 6 componentes dedicados + NavbarPublica + FooterPublico");
 
 console.log("\n🎉 TODOS OS TESTES PASSARAM COM SUCESSO!\n");
+

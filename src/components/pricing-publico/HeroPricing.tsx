@@ -70,3 +70,4 @@ export function HeroPricing({ yearly, onToggleYearly }: HeroPricingProps) {
     </section>
   );
 }
+

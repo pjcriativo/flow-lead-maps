@@ -37,3 +37,4 @@ export function FaixaInformativaSection() {
     </section>
   );
 }
+
