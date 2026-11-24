@@ -27,6 +27,7 @@ import {
   type UsuarioPlataforma,
 } from "@/services/admin";
 import { validarEmailAutentico } from "@/lib/email-validation";
+import { AdminUserCredentials } from "./AdminUserCredentials";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -359,6 +360,13 @@ function UserDetailsDialog({
           </Card>
         </div>
 
+        <AdminUserCredentials
+          key={user.id}
+          userId={user.id}
+          email={user.email}
+          protegida={user.is_super_admin}
+        />
+
         <Card className="shadow-none">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">
@@ -560,6 +568,7 @@ export function AdminUserOperations({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<UsuarioPlataforma[]>([]);
   const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleteWithData, setDeleteWithData] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [accessUser, setAccessUser] = useState<UsuarioPlataforma | null>(null);
@@ -669,6 +678,36 @@ export function AdminUserOperations({
     if (!deleteTargets.length) return;
     setBusy(true);
     try {
+      if (deleteWithData && deleteTargets.length === 1) {
+        const alvo = deleteTargets[0];
+        const forced = await adminAcao("user_delete_forced", {
+          user_id: alvo.id,
+          confirmar_email: deleteConfirm,
+        });
+        if (!forced.ok) {
+          const motivos: Record<string, string> = {
+            chip_whatsapp_ativo:
+              "Há um chip WhatsApp conectado/aguardando. Desconecte e exclua o chip antes.",
+            conta_com_acesso: "A conta está com acesso liberado. Bloqueie antes de excluir.",
+            conta_protegida: "Conta protegida (super admin).",
+            confirmacao_invalida: "O e-mail digitado não confere.",
+          };
+          toast.error(
+            motivos[String(forced.reason)] ??
+              forced.detalhe ??
+              "Não foi possível excluir a conta; nada foi apagado.",
+          );
+          return;
+        }
+        toast.success(`Conta ${alvo.email} excluída definitivamente.`);
+        setSelected((current) => new Set([...current].filter((id) => id !== alvo.id)));
+        setDeleteOpen(false);
+        setDeleteTargets([]);
+        setDeleteConfirm("");
+        setDeleteWithData(false);
+        onMudou();
+        return;
+      }
       const result =
         deleteTargets.length === 1
           ? await adminAcao("user_delete", { user_id: deleteTargets[0].id })
@@ -1098,6 +1137,7 @@ export function AdminUserOperations({
           if (!open) {
             setDeleteTargets([]);
             setDeleteConfirm("");
+            setDeleteWithData(false);
           }
         }}
       >
@@ -1120,8 +1160,28 @@ export function AdminUserOperations({
               </p>
             ))}
           </div>
+          {deleteTargets.length === 1 && (
+            <label className="flex items-start gap-2 rounded-lg border border-destructive/40 p-3 text-xs">
+              <Checkbox
+                checked={deleteWithData}
+                onCheckedChange={(value) => {
+                  setDeleteWithData(value === true);
+                  setDeleteConfirm("");
+                }}
+              />
+              <span>
+                <strong className="text-destructive">Apagar também todos os dados</strong> (leads,
+                campanhas, chips, histórico). Irreversível. Só para conta bloqueada e sem chip
+                WhatsApp conectado; se qualquer parte falhar, nada é apagado.
+              </span>
+            </label>
+          )}
           <div className="space-y-2">
-            <Label htmlFor="delete-confirm">Digite EXCLUIR para confirmar</Label>
+            <Label htmlFor="delete-confirm">
+              {deleteWithData && deleteTargets.length === 1
+                ? `Digite o e-mail ${deleteTargets[0].email} para confirmar`
+                : "Digite EXCLUIR para confirmar"}
+            </Label>
             <Input
               id="delete-confirm"
               value={deleteConfirm}
@@ -1134,7 +1194,12 @@ export function AdminUserOperations({
             </Button>
             <Button
               variant="destructive"
-              disabled={busy || deleteConfirm !== "EXCLUIR"}
+              disabled={
+                busy ||
+                (deleteWithData && deleteTargets.length === 1
+                  ? deleteConfirm.trim().toLowerCase() !== deleteTargets[0].email.toLowerCase()
+                  : deleteConfirm !== "EXCLUIR")
+              }
               onClick={deleteUsers}
             >
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

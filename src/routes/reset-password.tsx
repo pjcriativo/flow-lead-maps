@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { FlowLogoMark } from "@/components/home-publica/HomeIcons";
 import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
@@ -18,11 +18,45 @@ function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // "checando" até o Supabase processar o link; "invalido" se o link expirou/já foi usado.
+  const [linkEstado, setLinkEstado] = useState<"checando" | "ok" | "invalido">("checando");
+
+  useEffect(() => {
+    // O Supabase devolve falhas do link no fragmento (#error_code=otp_expired...).
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const query = new URLSearchParams(window.location.search);
+    if (hash.get("error") || query.get("error")) {
+      setLinkEstado("invalido");
+      return;
+    }
+
+    // Acessar o client aqui já inicia a leitura do link (tokens no fragmento ou ?code=).
+    const { data: sub } = supabase.auth.onAuthStateChange((evento, sessao) => {
+      if (evento === "PASSWORD_RECOVERY" || (evento === "SIGNED_IN" && sessao)) {
+        setLinkEstado("ok");
+      }
+    });
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session) setLinkEstado("ok");
+    });
+    // Sem sessão de recuperação após alguns segundos, o link não serve mais.
+    const prazo = window.setTimeout(() => {
+      setLinkEstado((atual) => (atual === "checando" ? "invalido" : atual));
+    }, 6000);
+    return () => {
+      sub.subscription.unsubscribe();
+      window.clearTimeout(prazo);
+    };
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
+    if (linkEstado === "invalido") {
+      setError("Este link expirou ou já foi usado. Peça um novo link de recuperação.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -68,7 +102,10 @@ function ResetPasswordPage() {
 
         <form onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="password" className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
+            <label
+              htmlFor="password"
+              className="block text-xs font-bold text-slate-300 uppercase tracking-wider"
+            >
               Nova senha
             </label>
             <div className="relative">
@@ -93,6 +130,15 @@ function ResetPasswordPage() {
             </div>
           </div>
 
+          {linkEstado === "invalido" && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-950/40 p-3 text-xs text-amber-200">
+              Este link de recuperação expirou ou já foi usado.{" "}
+              <Link to="/auth" className="font-bold underline">
+                Volte ao login e use “Esqueci minha senha”
+              </Link>{" "}
+              para receber um novo.
+            </div>
+          )}
           {error && (
             <div className="rounded-xl border border-red-500/30 bg-red-950/40 p-3 text-xs text-red-300">
               {error}
@@ -106,7 +152,7 @@ function ResetPasswordPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || linkEstado === "invalido"}
             className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ff6200] text-sm font-bold text-white shadow-[0_0_20px_rgba(255,98,0,0.35)] transition-all hover:bg-[#e05600] disabled:opacity-60 cursor-pointer"
           >
             {loading ? (

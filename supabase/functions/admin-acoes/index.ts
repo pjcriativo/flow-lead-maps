@@ -423,6 +423,82 @@ Deno.serve(
         return json(data);
       }
 
+      // Exclusão definitiva de conta BLOQUEADA com histórico (irreversível). Exige o e-mail da
+      // conta digitado na tela (confirmar_email) — o servidor confere de novo.
+      if (acao === "user_delete_forced") {
+        const userId = String(b.user_id || "");
+        if (!/^[0-9a-f-]{36}$/i.test(userId))
+          return json({ ok: false, reason: "usuario_invalido" }, 400);
+        const { data: alvo } = await admin
+          .from("profiles")
+          .select("email")
+          .eq("id", userId)
+          .maybeSingle();
+        if (!alvo) return json({ ok: false, reason: "usuario_nao_encontrado" });
+        if (
+          String(b.confirmar_email || "")
+            .trim()
+            .toLowerCase() !== String(alvo.email ?? "").toLowerCase()
+        ) {
+          return json({ ok: false, reason: "confirmacao_invalida" });
+        }
+        const { data, error } = await admin.rpc("admin_delete_blocked_user", {
+          p_actor_id: userData.user.id,
+          p_user_id: userId,
+        });
+        if (error) return json({ ok: false, reason: "falha_deletar", detalhe: error.message }, 500);
+        return json(data);
+      }
+
+      // Senha do cliente pelo admin: (a) define uma senha nova/temporária ou (b) gera um link de
+      // recuperação para o admin repassar (não depende de e-mail/SMTP). Nunca para super admin.
+      if (acao === "user_password_set" || acao === "user_recovery_link") {
+        const userId = String(b.user_id || "");
+        if (!/^[0-9a-f-]{36}$/i.test(userId))
+          return json({ ok: false, reason: "usuario_invalido" }, 400);
+        const { data: alvo } = await admin
+          .from("profiles")
+          .select("email, is_super_admin")
+          .eq("id", userId)
+          .maybeSingle();
+        if (!alvo?.email) return json({ ok: false, reason: "usuario_nao_encontrado" });
+        if (alvo.is_super_admin === true && userId !== userData.user.id)
+          return json({ ok: false, reason: "conta_protegida" });
+
+        if (acao === "user_password_set") {
+          const senha = String(b.senha || "");
+          if (senha.length < 8) return json({ ok: false, reason: "senha_curta" });
+          const { error } = await admin.auth.admin.updateUserById(userId, {
+            password: senha,
+            email_confirm: true,
+          });
+          if (error) return json({ ok: false, reason: "falha_senha", detalhe: error.message });
+          return json({ ok: true, user_id: userId, email: alvo.email });
+        }
+
+        // O destino do link só pode ser a origem de onde o admin chamou (evita link para domínio
+        // de terceiros); sem Origin válida, cai no padrão do Supabase (Site URL).
+        let redirectTo: string | undefined;
+        try {
+          const origem = req.headers.get("origin");
+          if (origem) redirectTo = `${new URL(origem).origin}/reset-password`;
+        } catch {
+          redirectTo = undefined;
+        }
+        const { data: link, error } = await admin.auth.admin.generateLink({
+          type: "recovery",
+          email: alvo.email,
+          options: redirectTo ? { redirectTo } : undefined,
+        });
+        if (error || !link?.properties?.action_link)
+          return json({
+            ok: false,
+            reason: "falha_link",
+            detalhe: error?.message ?? "link não gerado",
+          });
+        return json({ ok: true, email: alvo.email, link: link.properties.action_link });
+      }
+
       // ── PLANOS (billing camada 1) ──
       if (acao === "plano_upsert") {
         const p = (b.plano ?? {}) as Record<string, unknown>;
