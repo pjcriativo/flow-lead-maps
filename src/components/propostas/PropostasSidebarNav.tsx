@@ -79,7 +79,7 @@ export function PropostasSidebarNav({
   return (
     <>
       {/* Barra de Toggle Mobile */}
-      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[#1b2232] bg-[#0c1017]/95 px-4 py-3 backdrop-blur-md">
+      <div className="xl:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[#1b2232] bg-[#0c1017]/95 px-4 py-3 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
           <span className="flex size-7 items-center justify-center rounded-lg bg-orange-500/15 text-[#f95d14]">
             <FileText className="size-4" />
@@ -104,7 +104,7 @@ export function PropostasSidebarNav({
 
       {/* Drawer Mobile */}
       {mobileAberto && (
-        <div className="lg:hidden fixed inset-0 z-40 bg-black/80 backdrop-blur-sm p-4 pt-16 overflow-y-auto">
+        <div className="xl:hidden fixed inset-0 z-40 bg-black/80 backdrop-blur-sm p-4 pt-16 overflow-y-auto">
           <div className="rounded-2xl border border-[#1b2232] bg-[#0c1017] p-4 shadow-2xl space-y-2">
             <div className="flex items-center justify-between pb-3 border-b border-[#1b2232]">
               <div className="flex items-center gap-2.5">
@@ -182,7 +182,7 @@ export function PropostasSidebarNav({
       {/* Submenu Lateral Desktop Fixo */}
       <aside
         aria-label="Submenu Propostas Comerciais"
-        className="hidden lg:flex w-[240px] xl:w-[250px] shrink-0 flex-col border-r border-[#1b2232] bg-[#0c1017] min-h-screen p-4 space-y-4 select-none"
+        className="hidden xl:flex w-[220px] 2xl:w-[248px] shrink-0 flex-col border-r border-[#1b2232] bg-[#0c1017] min-h-dvh p-3.5 2xl:p-4 space-y-4 select-none"
       >
         {/* Cabeçalho do Submenu Interno */}
         <div className="flex items-start gap-3 px-1 py-1">

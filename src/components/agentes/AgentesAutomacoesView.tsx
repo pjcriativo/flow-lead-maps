@@ -66,7 +66,7 @@ import { AprovacoesHistoricoView } from "./AprovacoesHistoricoView";
 import { RelatoriosResultadosView } from "./RelatoriosResultadosView";
 
 const PANEL_CLASS =
-  "rounded-2xl border border-[#1e2638] bg-[#0c1017]/90 backdrop-blur-sm shadow-xl";
+  "min-w-0 rounded-2xl border border-[#1e2638] bg-[#0c1017]/90 backdrop-blur-sm shadow-xl";
 
 const ICONES_CAPACIDADE: Record<string, { icon: LucideIcon; cor: string; bg: string }> = {
   memoria: { icon: Database, cor: "text-blue-400", bg: "bg-blue-500/10 border-blue-500/20" },
@@ -137,12 +137,12 @@ export function AgentesAutomacoesView({ onRevisar }: { onRevisar?: () => void })
   };
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen bg-[#07090e] text-neutral-100 antialiased selection:bg-[#f95d14]/30 selection:text-white">
+    <div className="flex flex-col xl:flex-row min-h-dvh bg-[#07090e] text-neutral-100 antialiased selection:bg-[#f95d14]/30 selection:text-white overflow-x-hidden">
       {/* Submenu Lateral Interno do Módulo (Fiel ao Layout Aprovado da Imagem 2) */}
       <AgentesSidebarNav telaAtiva={telaAtiva} onSelecionarTela={(t) => mudarTela(t)} />
 
       {/* Área Principal de Conteúdo da Tela Ativa */}
-      <main className="flex-1 min-w-0 overflow-y-auto">
+      <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden">
         {telaAtiva === "equipe" ? (
           <EquipeAgentesView
             onVoltarPainel={() => mudarTela("visao_geral")}
@@ -337,7 +337,7 @@ export function AgentesAutomacoesView({ onRevisar }: { onRevisar?: () => void })
             aria-hidden="true"
           />
 
-          <div className="relative grid items-center gap-6 lg:grid-cols-[1fr_minmax(320px,420px)]">
+          <div className="relative grid items-center gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
             {/* CEO Profile Info */}
             <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
               {/* Avatar with glow and online badge */}
@@ -451,7 +451,7 @@ export function AgentesAutomacoesView({ onRevisar }: { onRevisar?: () => void })
         {/* =========================================================================
             3. CARDS DE KPI (6 CARDS NA LINHA)
            ========================================================================= */}
-        <section className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6">
+        <section className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-6">
           {[
             {
               icon: Users,
@@ -553,7 +553,7 @@ export function AgentesAutomacoesView({ onRevisar }: { onRevisar?: () => void })
             </div>
 
             {/* 7 Agent Cards Grid */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-7">
               {EQUIPE_AGENTES_DATA.map((agente) => {
                 const isCeo = agente.id === "ceo";
                 return (
@@ -704,7 +704,7 @@ export function AgentesAutomacoesView({ onRevisar }: { onRevisar?: () => void })
           
           {/* 5.1 Plano semanal de prospecção */}
           <div className={cn(PANEL_CLASS, "p-5")}>
-            <div className="mb-4 flex items-start justify-between">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-orange-500/15 text-orange-400">
                   <Calendar className="size-4" />

@@ -596,7 +596,7 @@ export function GoogleMapsPremiumView({
         {/* 4. Composição Principal em Três Colunas */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
           {/* Coluna 1: Esquerda (4 cols) — Formulário de Nichos e Categorias */}
-          <section className="lg:col-span-4 rounded-2xl border border-home-border bg-home-surface/90 p-4 space-y-3.5 shadow-sm">
+          <section className="min-w-0 lg:col-span-4 rounded-2xl border border-home-border bg-home-surface/90 p-4 space-y-3.5 shadow-sm">
             <div className="flex items-center gap-2 border-b border-home-border/60 pb-3">
               <Radar className="size-4 text-home-orange" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-white">
@@ -629,7 +629,7 @@ export function GoogleMapsPremiumView({
           </section>
 
           {/* Coluna 2: Centro (5 cols) — Localização (UF antes de Cidade), Mapa e Raio */}
-          <section className="lg:col-span-5 space-y-3 relative">
+          <section className="min-w-0 lg:col-span-5 space-y-3 relative">
             {/* Barra de Localização: UF → Cidade (IBGE) → busca → E-mails */}
             <div className="relative z-30">
               <GoogleMapsLocation
@@ -669,7 +669,7 @@ export function GoogleMapsPremiumView({
           </section>
 
           {/* Coluna 3: Direita (3 cols) — Resumo da Prospecção e Ações */}
-          <section className="lg:col-span-3">
+          <section className="min-w-0 lg:col-span-3">
             <GoogleMapsSearchSummary
               nicho={nicho}
               categoria={categoriaAtiva}

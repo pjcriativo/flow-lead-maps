@@ -261,12 +261,12 @@ export function ContratosSection() {
   }, [contratosFiltrados, paginaAtual, itensPorPagina]);
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen bg-[#07090e] text-neutral-100 antialiased selection:bg-[#f95d14]/30 selection:text-white">
+    <div className="flex flex-col xl:flex-row min-h-dvh bg-[#07090e] text-neutral-100 antialiased selection:bg-[#f95d14]/30 selection:text-white overflow-x-hidden">
       {/* Submenu Lateral Interno de Contratos */}
       <ContratosSidebarNav telaAtiva={telaAtiva} onSelecionarTela={(t) => mudarTela(t)} />
 
       {/* Conteúdo Principal Dinâmico */}
-      <div className="flex-1 min-w-0 overflow-y-auto">
+      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden">
         <div className="mx-auto max-w-[1720px] px-3.5 pb-16 pt-5 sm:px-6 lg:px-8 space-y-5 antialiased text-neutral-100">
           {telaAtiva === "criador" ? (
             <CriadorContratosView
@@ -469,9 +469,9 @@ export function ContratosSection() {
           {/* =========================================================================
               3. TRÊS PAINÉIS DE GRÁFICOS (Evolução, Status, Receita por Tipo)
              ========================================================================= */}
-          <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <section className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
             {/* GRÁFICO 1: Evolução de Contratos */}
-            <div className="rounded-2xl border border-white/5 bg-[#0c1017] p-4 flex flex-col justify-between shadow-sm">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-white/5 bg-[#0c1017] p-4 flex flex-col justify-between shadow-sm">
               <div className="flex items-center justify-between border-b border-white/5 pb-3">
                 <h2 className="text-xs font-bold text-white tracking-wide">Evolução de Contratos</h2>
                 <div className="flex items-center gap-1 text-[11px] text-neutral-400 bg-[#121620] px-2.5 py-1 rounded-lg border border-white/5">
@@ -728,7 +728,7 @@ export function ContratosSection() {
               </div>
 
               {/* Donut de Receita e Breakdown */}
-              <div className="flex items-center justify-between gap-4 py-3">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 py-3">
                 {/* SVG Donut */}
                 <div className="relative size-36 shrink-0 flex items-center justify-center">
                   <svg className="size-full -rotate-90" viewBox="0 0 100 100">
@@ -850,7 +850,7 @@ export function ContratosSection() {
              ========================================================================= */}
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/5 bg-[#0c1017] p-3 shadow-sm">
             {/* Campo de Busca */}
-            <div className="relative min-w-[280px] flex-1 max-w-md">
+            <div className="relative min-w-0 w-full sm:min-w-[220px] flex-1 max-w-md">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-neutral-500" />
               <input
                 type="text"

@@ -82,7 +82,7 @@ export function ContratosSidebarNav({
   return (
     <>
       {/* Barra de Toggle Mobile */}
-      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[#1b2232] bg-[#0c1017]/95 px-4 py-3 backdrop-blur-md">
+      <div className="xl:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[#1b2232] bg-[#0c1017]/95 px-4 py-3 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
           <span className="flex size-7 items-center justify-center rounded-lg bg-orange-500/15 text-[#f95d14]">
             <ScrollText className="size-4" />
@@ -107,7 +107,7 @@ export function ContratosSidebarNav({
 
       {/* Drawer Mobile Flutuante */}
       {mobileAberto && (
-        <div className="lg:hidden fixed inset-0 z-40 bg-black/80 backdrop-blur-sm animate-in fade-in">
+        <div className="xl:hidden fixed inset-0 z-40 bg-black/80 backdrop-blur-sm animate-in fade-in">
           <div className="fixed inset-y-0 left-0 w-4/5 max-w-xs bg-[#0c1017] border-r border-[#1b2232] p-4 flex flex-col justify-between">
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-white/5 pb-3">
@@ -188,7 +188,7 @@ export function ContratosSidebarNav({
       {/* Submenu Lateral Desktop Fixo */}
       <aside
         aria-label="Submenu Contratos"
-        className="hidden lg:flex w-[240px] xl:w-[250px] shrink-0 flex-col border-r border-[#1b2232] bg-[#0c1017] min-h-screen p-4 space-y-4 select-none"
+        className="hidden xl:flex w-[220px] 2xl:w-[248px] shrink-0 flex-col border-r border-[#1b2232] bg-[#0c1017] min-h-dvh p-3.5 2xl:p-4 space-y-4 select-none"
       >
         {/* Cabeçalho do Submenu Interno */}
         <div className="flex items-start gap-3 px-1 py-1">

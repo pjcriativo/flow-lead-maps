@@ -358,12 +358,12 @@ export function PropostasSection() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen bg-[#07090e] text-neutral-100 antialiased selection:bg-[#f95d14]/30 selection:text-white">
+    <div className="flex flex-col xl:flex-row min-h-dvh bg-[#07090e] text-neutral-100 antialiased selection:bg-[#f95d14]/30 selection:text-white overflow-x-hidden">
       {/* Submenu Lateral Interno do Módulo Propostas */}
       <PropostasSidebarNav telaAtiva={telaAtiva} onSelecionarTela={(t) => mudarTela(t)} />
 
       {/* Conteúdo Principal Dinâmico */}
-      <div className="flex-1 min-w-0 overflow-y-auto">
+      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden">
         {telaAtiva === "criador" ? (
           <CriadorPropostasView
             modeloInicialId={modeloSelecionadoCriadorId}
@@ -475,7 +475,7 @@ export function PropostasSection() {
          ========================================================================= */}
       <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#1e2638] bg-[#0c1017]/90 p-3 shadow-md">
         {/* Campo de Busca */}
-        <div className="relative flex-1 min-w-[260px]">
+        <div className="relative flex-1 min-w-0 w-full sm:min-w-[220px]">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-neutral-400" />
           <input
             type="text"
@@ -613,9 +613,9 @@ export function PropostasSection() {
       {/* =========================================================================
           5. CONTEÚDO PRINCIPAL: TABELA DE PROPOSTAS + PAINEL LATERAL DIREITO
          ========================================================================= */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Tabela de Propostas (8 colunas na tela grande ~68% da largura) */}
-        <div className="lg:col-span-8 rounded-2xl border border-[#1e2638] bg-[#0c1017]/95 p-4 shadow-xl flex flex-col justify-between overflow-hidden">
+        <div className="min-w-0 xl:col-span-8 rounded-2xl border border-[#1e2638] bg-[#0c1017]/95 p-4 shadow-xl flex flex-col justify-between overflow-hidden">
           <div className="overflow-x-auto scrollbar-none">
             <table className="w-full text-left text-xs">
               <thead>
@@ -823,7 +823,7 @@ export function PropostasSection() {
         </div>
 
         {/* Painel Lateral da Proposta Selecionada (4 colunas na tela grande ~32% da largura) */}
-        <div className="lg:col-span-4">
+        <div className="min-w-0 xl:col-span-4">
           <PropostaDetalhesPainel
             proposta={propostaSelecionada}
             onVerProposta={(p) => {

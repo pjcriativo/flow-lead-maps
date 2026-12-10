@@ -263,7 +263,7 @@ function Dashboard() {
   return (
     <div
       className={cn(
-        "flex min-h-svh w-full",
+        "flex min-h-dvh w-full overflow-x-hidden",
         section === "home" ||
           section === "leads" ||
           section === "listas" ||
@@ -310,7 +310,7 @@ function Dashboard() {
 
       <main
         className={cn(
-          "min-w-0 flex-1",
+          "min-w-0 flex-1 overflow-x-hidden",
           (section === "home" ||
             section === "leads" ||
             section === "pipeline" ||

@@ -1065,8 +1065,8 @@ export function DashboardSidebar(props: DashboardSidebarProps) {
     <>
       <aside
         className={cn(
-          "sticky top-0 hidden h-svh shrink-0 flex-col border-r border-home-border bg-home-background transition-[width] duration-200 ease-in-out lg:flex",
-          isCollapsed ? "w-[72px]" : "w-[272px]",
+          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-home-border bg-home-background transition-[width] duration-200 ease-in-out lg:flex",
+          isCollapsed ? "w-[72px]" : "w-[232px] xl:w-[260px]",
         )}
       >
         <div
@@ -1122,7 +1122,7 @@ export function DashboardSidebar(props: DashboardSidebarProps) {
         />
       </aside>
 
-      <div className="fixed inset-x-0 top-0 z-50 flex h-14 items-center justify-between border-b border-home-border bg-home-background px-4 lg:hidden">
+      <div className="fixed inset-x-0 top-0 z-50 flex h-14 items-center justify-between border-b border-home-border bg-home-background/95 px-4 backdrop-blur-md lg:hidden">
         <FlowLeadsLogo variant="dark" className="h-8 max-w-45" />
         <button
           type="button"
