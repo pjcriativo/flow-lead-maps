@@ -24,6 +24,7 @@ export type LeadFormValues = {
   notes: string;
   listId: string;
   status: string;
+  whatsappOptIn: boolean;
 };
 
 const EMPTY_VALUES: LeadFormValues = {
@@ -40,6 +41,7 @@ const EMPTY_VALUES: LeadFormValues = {
   notes: "",
   listId: "",
   status: "new",
+  whatsappOptIn: true,
 };
 
 const STATUSES = [
@@ -95,12 +97,13 @@ export function LeadFormDialog({
             notes: lead.record.notes ?? "",
             listId: lead.listId ?? "",
             status: lead.statusValue,
+            whatsappOptIn: Boolean(lead.record.whatsapp_opt_in),
           }
         : EMPTY_VALUES,
     );
   }, [lead, open]);
 
-  const update = (field: keyof LeadFormValues, value: string) => {
+  const update = (field: keyof LeadFormValues, value: string | boolean) => {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => {
       if (!current[field]) return current;
@@ -274,6 +277,15 @@ export function LeadFormDialog({
               onChange={(event) => update("notes", event.target.value)}
               className={`${inputClass} min-h-24 resize-y py-2`}
             />
+          </label>
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-home-border bg-home-surface/60 px-3 py-2.5 text-xs text-white">
+            <input
+              type="checkbox"
+              checked={values.whatsappOptIn}
+              onChange={(event) => update("whatsappOptIn", event.target.checked)}
+              className="size-4 rounded border-home-border bg-home-surface text-home-orange"
+            />
+            <span>Consentimento (opt-in) para contato via WhatsApp</span>
           </label>
           {serverError ? (
             <p

@@ -35,6 +35,7 @@ interface LeadsTableProps {
   onSortDate: () => void;
   onAssignSelected: () => void;
   onAddSelectedToList: () => void;
+  onSendMessageSelected?: () => void;
   onExportSelected: () => void;
   onRowAction: (action: LeadMenuAction, lead: LeadItem) => void;
   canDelete: boolean;
@@ -74,6 +75,7 @@ export function LeadsTable({
   onSortDate,
   onAssignSelected,
   onAddSelectedToList,
+  onSendMessageSelected,
   onExportSelected,
   onRowAction,
   canDelete,
@@ -243,8 +245,13 @@ export function LeadsTable({
           />
           <BulkButton
             label="Enviar mensagem"
-            disabled
-            title="Envio em lote não possui contrato seguro nesta tela"
+            disabled={!hasSelection || !onSendMessageSelected}
+            onClick={onSendMessageSelected}
+            title={
+              !hasSelection
+                ? "Selecione um ou mais leads para disparar mensagem"
+                : undefined
+            }
             icon={<MessageSquare className="size-3 text-home-muted" />}
           />
           <BulkButton

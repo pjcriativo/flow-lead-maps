@@ -65,7 +65,7 @@ export type CreateLeadInput = Pick<
   | "address"
   | "notes"
   | "list_id"
-> & { initialStatus?: LeadStatus };
+> & { initialStatus?: LeadStatus; whatsappOptIn?: boolean };
 
 export type ScoreTier = "quente" | "morno" | "frio";
 
@@ -384,6 +384,14 @@ export async function createLead(input: CreateLeadInput): Promise<Lead> {
       sem_contato: !phone && !whatsapp && !email,
       has_phone: Boolean(phone || whatsapp),
       has_website: Boolean(website),
+      ...(input.whatsappOptIn && (phone || whatsapp)
+        ? {
+            whatsapp_opt_in: true,
+            whatsapp_opt_in_at: new Date().toISOString(),
+            whatsapp_consent_source: "cadastro_manual",
+            whatsapp_consent_purpose: "prospeccao_comercial",
+          }
+        : {}),
     })
     .select()
     .single();

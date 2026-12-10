@@ -22,8 +22,10 @@ import { adicionarLeadsALista } from "@/lib/lists-api";
 import { atribuirLead } from "@/services/membros";
 import { adicionarLeadsCampanha } from "@/services/campanhas";
 import { cn } from "@/lib/utils";
+import { LeadBulkMessageDialog } from "./LeadBulkMessageDialog";
 import { LeadDetailsPanel } from "./LeadDetailsPanel";
 import { LeadFormDialog, type LeadFormValues } from "./LeadFormDialog";
+import { LeadImportDialog } from "./LeadImportDialog";
 import { LeadsFiltersBar } from "./LeadsFiltersBar";
 import { LeadsHeader } from "./LeadsHeader";
 import { LeadsStatsCards } from "./LeadsStatsCards";
@@ -65,6 +67,8 @@ export function LeadsPremiumView({
   const [bulkDialog, setBulkDialog] = useState<BulkDialog>(null);
   const [bulkTarget, setBulkTarget] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [bulkMessageOpen, setBulkMessageOpen] = useState(false);
 
   const focusedLeadQuery = useQuery({
     queryKey: ["premium-leads", "detail", focusLeadId] as const,
@@ -128,15 +132,26 @@ export function LeadsPremiumView({
         address: values.address.trim() || null,
         notes: values.notes.trim() || null,
         list_id: values.listId || null,
+        whatsappOptIn: values.whatsappOptIn,
       };
       if (!editingLead) return createLead(common);
       const hasContact = Boolean(common.phone || common.whatsapp || common.email);
+      const { whatsappOptIn: _optIn, ...updateFields } = common;
       return updateLead(editingLead.id, {
-        ...common,
+        ...updateFields,
         status: values.status,
         sem_contato: !hasContact,
         has_phone: Boolean(common.phone || common.whatsapp),
         has_website: Boolean(common.website),
+        ...(values.whatsappOptIn && (common.phone || common.whatsapp)
+          ? {
+              whatsapp_opt_in: true,
+              whatsapp_opt_in_at: editingLead.record.whatsapp_opt_in_at ?? new Date().toISOString(),
+              whatsapp_consent_source: editingLead.record.whatsapp_consent_source || "cadastro_manual",
+              whatsapp_consent_purpose:
+                editingLead.record.whatsapp_consent_purpose || "prospeccao_comercial",
+            }
+          : { whatsapp_opt_in: false }),
       });
     },
     onSuccess: async (record) => {
@@ -344,6 +359,7 @@ export function LeadsPremiumView({
       <DashboardHeader user={user} unreadNotifications={unreadNotifications} />
       <main className="mx-auto max-w-[1720px] space-y-4 px-4 py-5 sm:px-6 lg:px-7">
         <LeadsHeader
+          onImport={() => setImportOpen(true)}
           onExport={() => void exportFiltered()}
           onNewLead={openCreate}
           exporting={exporting}
@@ -406,6 +422,7 @@ export function LeadsPremiumView({
                 setBulkTarget("");
                 setBulkDialog("list");
               }}
+              onSendMessageSelected={() => setBulkMessageOpen(true)}
               onExportSelected={() => void exportSelected()}
               onRowAction={handleRowAction}
               canDelete={Boolean(leadsState.context?.canDelete)}
@@ -484,6 +501,21 @@ export function LeadsPremiumView({
             ? responsibleOptions
             : leadsState.lists.map((list) => ({ id: list.id, label: list.name }))
         }
+      />
+      <LeadImportDialog
+        open={importOpen}
+        lists={leadsState.lists}
+        onOpenChange={setImportOpen}
+        onImported={refreshAll}
+      />
+      <LeadBulkMessageDialog
+        open={bulkMessageOpen}
+        leadIds={[...selectedIds]}
+        onOpenChange={setBulkMessageOpen}
+        onDispatched={async () => {
+          setSelectedIds(new Set());
+          await refreshAll();
+        }}
       />
     </div>
   );

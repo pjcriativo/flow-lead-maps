@@ -101,6 +101,7 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
   // Dados de Campanhas
   const [campanhas, setCampanhas] = useState<CampanhaItemWa[]>([]);
   const [chips, setChips] = useState<WaChipDistribuicao[]>([]);
+  const [chipsRaw, setChipsRaw] = useState<WaChip[]>([]);
   const [atividades, setAtividades] = useState<WaCampanhaAtividade[]>([]);
   const [kpis, setKpis] = useState<WaCampanhasKpis>({
     totalCampanhas: 0,
@@ -138,6 +139,7 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
   const [agendamento, setAgendamento] = useState("");
   const [fusoHorario, setFusoHorario] = useState("America/Sao_Paulo");
   const [reagendamentoDetalhes, setReagendamentoDetalhes] = useState("");
+  const [confirmandoOptIn, setConfirmandoOptIn] = useState(false);
 
   // Modais de Apoio
   const [modalDetalhes, setModalDetalhes] = useState<CampanhaItemWa | null>(null);
@@ -269,6 +271,7 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
         );
       }
       if (chipsDb.status === "fulfilled") {
+        setChipsRaw(chipsDb.value);
         setChips(
           chipsDb.value.map((chip, index) => ({
             id: chip.id,
@@ -521,6 +524,59 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
       toast.error(error instanceof Error ? error.message : "Falha ao reagendar a campanha.");
     } finally {
       setAcaoCampanhaId(null);
+    }
+  };
+
+  const confirmarOptInDaLista = async () => {
+    if (!listaSelecionadaId) return;
+    setConfirmandoOptIn(true);
+    try {
+      const context = await getActiveOrganizationContext();
+      const { data: listaLeads, error: fetchErr } = await supabase
+        .from("leads")
+        .select("id, whatsapp, phone, whatsapp_opt_in, whatsapp_opt_out")
+        .eq("org_id", context.orgId)
+        .eq("list_id", listaSelecionadaId);
+      if (fetchErr) throw fetchErr;
+
+      const idsParaAtualizar = (listaLeads ?? [])
+        .filter((l) => {
+          const digits = String(l.whatsapp ?? l.phone ?? "").replace(/\D/g, "");
+          return (
+            digits.length >= 10 &&
+            digits.length <= 15 &&
+            !/^0+$/.test(digits) &&
+            !l.whatsapp_opt_out &&
+            !l.whatsapp_opt_in
+          );
+        })
+        .map((l) => l.id);
+
+      if (idsParaAtualizar.length === 0) {
+        toast.info("Nenhum lead pendente com telefone válido para confirmar opt-in.");
+        return;
+      }
+
+      const { error: updateErr } = await supabase
+        .from("leads")
+        .update({
+          whatsapp_opt_in: true,
+          whatsapp_opt_in_at: new Date().toISOString(),
+          whatsapp_consent_source: "confirmacao_lista_campanha",
+          whatsapp_consent_purpose: "prospeccao_comercial",
+          updated_at: new Date().toISOString(),
+        })
+        .in("id", idsParaAtualizar)
+        .eq("org_id", context.orgId);
+      if (updateErr) throw updateErr;
+
+      const result = await consultarElegibilidadeCampanhaWa(listaSelecionadaId);
+      setElegibilidade({ total: result.total, elegiveis: result.eligible });
+      toast.success(`${idsParaAtualizar.length} lead(s) confirmado(s) para envio WhatsApp.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao confirmar opt-in.");
+    } finally {
+      setConfirmandoOptIn(false);
     }
   };
 
@@ -1212,6 +1268,29 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                     {Math.max(0, elegibilidade.total - elegibilidade.elegiveis)} excluídos
                   </span>
                 </div>
+                {elegibilidade.total > 0 && elegibilidade.elegiveis < elegibilidade.total && (
+                  <div className="pt-1 border-t border-[#1b2334] space-y-2">
+                    <p className="text-[11px] text-amber-300/90">
+                      Leads sem consentimento (opt-in) ficam bloqueados. Se você possui autorização
+                      para contatá-los, confirme o opt-in abaixo:
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={confirmandoOptIn}
+                      onClick={() => void confirmarOptInDaLista()}
+                      className="w-full h-8 border-amber-500/40 bg-amber-500/10 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                    >
+                      {confirmandoOptIn ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      Confirmar opt-in dos leads com WhatsApp
+                    </Button>
+                  </div>
+                )}
               </div>
 
               <div className="flex gap-2">
@@ -1623,18 +1702,38 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                   <AjudaTip id="campanhas-numeros" />
                 </span>
                 <p className="text-[11px] text-home-muted">
-                  Distribuição de envios entre seus chips
+                  Distribuição de envios entre seus chips ·{" "}
+                  <span className="text-emerald-400 font-semibold">
+                    {
+                      chipsRaw.filter(
+                        (c) =>
+                          c.funcao === "disparo" && c.status === "conectado" && Boolean(c.numero),
+                      ).length
+                    }{" "}
+                    chip(s) no rodízio
+                  </span>
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setModalTodosChips(true)}
-              className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 transition-colors"
-            >
-              Ver todas
-            </button>
+            <div className="flex items-center gap-2">
+              {onConectar && (
+                <button
+                  type="button"
+                  onClick={onConectar}
+                  className="text-[11px] font-semibold text-home-orange hover:text-orange-400 transition-colors"
+                >
+                  Configurar chips
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setModalTodosChips(true)}
+                className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 transition-colors"
+              >
+                Ver todas
+              </button>
+            </div>
           </div>
 
           {/* Lista de Chips com Barras de Progresso e Percentuais */}
