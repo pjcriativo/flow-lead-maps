@@ -55,9 +55,13 @@ export function PipelineHeader({
           </button>
           <button
             type="button"
-            disabled
-            title="A visualização em lista ainda não possui contrato operacional nesta tela"
-            className="flex cursor-not-allowed items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-home-muted opacity-50"
+            onClick={() => onViewModeChange("lista")}
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all",
+              viewMode === "lista"
+                ? "border border-home-orange/40 bg-home-orange/15 text-home-orange shadow-[0_0_12px_rgba(255,98,0,0.2)]"
+                : "text-home-muted hover:text-white",
+            )}
           >
             <List className="size-3.5" /> Lista
           </button>

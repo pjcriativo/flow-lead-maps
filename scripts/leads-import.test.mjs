@@ -109,3 +109,18 @@ test("wa_prepare_campaign migration substitutes all 4 template variables", () =>
     assert.ok(sql.includes(variable), `missing variable ${variable} in wa_prepare_campaign`);
   }
 });
+
+test("PipelinePremiumView enables Lista mode with Mover etapa, Trocar responsavel and Excluir", () => {
+  const header = readFileSync("src/components/pipeline-premium/PipelineHeader.tsx", "utf8");
+  const listView = readFileSync("src/components/pipeline-premium/PipelineListView.tsx", "utf8");
+  const pipelineView = readFileSync(
+    "src/components/pipeline-premium/PipelinePremiumView.tsx",
+    "utf8",
+  );
+  assert.match(header, /onClick=\{\(\) => onViewModeChange\("lista"\)\}/);
+  assert.match(pipelineView, /viewMode === "lista"/);
+  assert.match(pipelineView, /<PipelineListView/);
+  assert.match(listView, /Mover etapa/);
+  assert.match(listView, /Trocar responsável/);
+  assert.match(listView, /Excluir/);
+});

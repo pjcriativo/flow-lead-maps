@@ -13,7 +13,14 @@ import { DashboardHeader } from "@/components/home-premium/DashboardHeader";
 import { LeadFormDialog, type LeadFormValues } from "@/components/leads-premium/LeadFormDialog";
 import { toLeadItem } from "@/components/leads-premium/leads-premium-data";
 import { PerdaDialog } from "@/components/leads/PerdaDialog";
-import { createLead, updateLead, type CreateLeadInput, type LeadStatus } from "@/lib/leads-api";
+import {
+  createLead,
+  deleteLeads,
+  updateLead,
+  updateLeadsStatus,
+  type CreateLeadInput,
+  type LeadStatus,
+} from "@/lib/leads-api";
 import { atribuirLead } from "@/services/membros";
 import { graduarLeadWa } from "@/services/whatsapp";
 import { cn } from "@/lib/utils";
@@ -21,8 +28,10 @@ import { OpportunityDetailsPanel } from "./OpportunityDetailsPanel";
 import { PipelineBoard } from "./PipelineBoard";
 import { PipelineFiltersBar } from "./PipelineFiltersBar";
 import { PipelineHeader } from "./PipelineHeader";
+import { PipelineListView } from "./PipelineListView";
 import { PipelineStatsCards } from "./PipelineStatsCards";
 import {
+  PIPELINE_STAGE_DEFINITIONS,
   STAGE_TARGET_STATUS,
   parseLeadStatus,
   statusLabel,
@@ -56,6 +65,10 @@ export function PipelinePremiumView({
     status: "lost" | "nurture";
   } | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkDialog, setBulkDialog] = useState<"stage" | "assign" | null>(null);
+  const [bulkTarget, setBulkTarget] = useState("");
+  const [bulkPending, setBulkPending] = useState(false);
 
   const selectedOpportunity = selectedId
     ? (pipeline.opportunities.find((item) => item.id === selectedId) ?? null)
@@ -187,6 +200,77 @@ export function PipelinePremiumView({
     }
   };
 
+  const hasMoreAnyStage = PIPELINE_STAGE_DEFINITIONS.some(
+    ({ key }) => pipeline.stageFeeds[key].hasMore,
+  );
+  const loadingMoreAnyStage = PIPELINE_STAGE_DEFINITIONS.some(
+    ({ key }) => pipeline.stageFeeds[key].loadingMore,
+  );
+  const loadMoreAllStages = () => {
+    for (const { key } of PIPELINE_STAGE_DEFINITIONS) {
+      if (pipeline.stageFeeds[key].hasMore && !pipeline.stageFeeds[key].loadingMore) {
+        pipeline.stageFeeds[key].loadMore();
+      }
+    }
+  };
+
+  const applyBulkAction = async () => {
+    const ids = [...selectedIds];
+    if (!ids.length || !bulkTarget || !bulkDialog) return;
+    setBulkPending(true);
+    try {
+      if (bulkDialog === "stage") {
+        const targetStatus = STAGE_TARGET_STATUS[bulkTarget as PipelineStageKey];
+        if (!targetStatus) throw new Error("Etapa inválida.");
+        await updateLeadsStatus(ids, targetStatus);
+        toast.success(`${ids.length} oportunidade(s) movida(s) para ${statusLabel(targetStatus)}.`);
+      } else {
+        const results = await Promise.allSettled(
+          ids.map((id) => atribuirLead(id, bulkTarget, "Reatribuição em massa pelo Pipeline")),
+        );
+        const failed = results.filter(
+          (result) => result.status === "rejected" || !result.value.ok,
+        ).length;
+        if (failed) {
+          throw new Error(`${failed} de ${ids.length} atribuições não foram autorizadas.`);
+        }
+        toast.success(`${ids.length} oportunidade(s) reatribuída(s).`);
+      }
+      setSelectedIds(new Set());
+      setBulkDialog(null);
+      setBulkTarget("");
+      await pipeline.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha na ação em lote.");
+    } finally {
+      setBulkPending(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = [...selectedIds];
+    if (!ids.length || !pipeline.canDelete) return;
+    if (
+      !window.confirm(
+        `Excluir ${ids.length} oportunidade(s) selecionada(s)? Esta ação não pode ser desfeita.`,
+      )
+    ) {
+      return;
+    }
+    setBulkPending(true);
+    try {
+      await deleteLeads(ids);
+      if (selectedId && selectedIds.has(selectedId)) setSelectedId(null);
+      setSelectedIds(new Set());
+      toast.success(`${ids.length} oportunidade(s) excluída(s).`);
+      await pipeline.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao excluir oportunidades.");
+    } finally {
+      setBulkPending(false);
+    }
+  };
+
   const errorMessage = pipeline.error
     ? pipeline.error instanceof Error
       ? pipeline.error.message
@@ -267,17 +351,41 @@ export function PipelinePremiumView({
                     <Loader2 className="size-3 animate-spin" /> Atualizando
                   </span>
                 ) : null}
-                <PipelineBoard
-                  stages={pipeline.stages}
-                  feeds={pipeline.stageFeeds}
-                  selectedOpportunityId={selectedId}
-                  onSelectOpportunity={(opportunity) => setSelectedId(opportunity.id)}
-                  onAddLead={openCreate}
-                  onMoveOpportunity={(opportunity, stage) =>
-                    void moveOpportunity(opportunity, STAGE_TARGET_STATUS[stage])
-                  }
-                  movingOpportunityId={pipeline.moveMutation.variables?.id ?? null}
-                />
+                {viewMode === "lista" ? (
+                  <PipelineListView
+                    opportunities={pipeline.opportunities}
+                    selectedOpportunityId={selectedId}
+                    selectedIds={selectedIds}
+                    canDelete={pipeline.canDelete}
+                    hasMoreAnyStage={hasMoreAnyStage}
+                    loadingMore={loadingMoreAnyStage}
+                    bulkPending={bulkPending}
+                    onSelectionChange={setSelectedIds}
+                    onSelectOpportunity={(opportunity) => setSelectedId(opportunity.id)}
+                    onBulkMoveStage={() => {
+                      setBulkTarget("");
+                      setBulkDialog("stage");
+                    }}
+                    onBulkAssign={() => {
+                      setBulkTarget("");
+                      setBulkDialog("assign");
+                    }}
+                    onBulkDelete={() => void handleBulkDelete()}
+                    onLoadMore={loadMoreAllStages}
+                  />
+                ) : (
+                  <PipelineBoard
+                    stages={pipeline.stages}
+                    feeds={pipeline.stageFeeds}
+                    selectedOpportunityId={selectedId}
+                    onSelectOpportunity={(opportunity) => setSelectedId(opportunity.id)}
+                    onAddLead={openCreate}
+                    onMoveOpportunity={(opportunity, stage) =>
+                      void moveOpportunity(opportunity, STAGE_TARGET_STATUS[stage])
+                    }
+                    movingOpportunityId={pipeline.moveMutation.variables?.id ?? null}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -357,6 +465,22 @@ export function PipelinePremiumView({
           pipeline.setFilter("createdFrom", "");
           pipeline.setFilter("createdTo", "");
         }}
+      />
+      <PipelineBulkDialog
+        type={bulkDialog}
+        count={selectedIds.size}
+        value={bulkTarget}
+        pending={bulkPending}
+        onValueChange={setBulkTarget}
+        onOpenChange={(open) => {
+          if (!open && !bulkPending) setBulkDialog(null);
+        }}
+        onConfirm={() => void applyBulkAction()}
+        options={
+          bulkDialog === "stage"
+            ? PIPELINE_STAGE_DEFINITIONS.map((stage) => ({ id: stage.key, label: stage.title }))
+            : responsibleOptions
+        }
       />
     </div>
   );
@@ -493,6 +617,72 @@ function AdvancedFiltersDialog({
             className="h-9 rounded-xl bg-home-orange px-3 text-xs font-bold text-white"
           >
             Aplicar
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PipelineBulkDialog({
+  type,
+  count,
+  value,
+  pending,
+  options,
+  onValueChange,
+  onOpenChange,
+  onConfirm,
+}: {
+  type: "stage" | "assign" | null;
+  count: number;
+  value: string;
+  pending: boolean;
+  options: Array<{ id: string; label: string }>;
+  onValueChange: (value: string) => void;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={Boolean(type)} onOpenChange={onOpenChange}>
+      <DialogContent className="border-home-border bg-home-background text-white sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>
+            {type === "stage"
+              ? `Mover ${count} oportunidade(s) de etapa`
+              : `Trocar responsável de ${count} oportunidade(s)`}
+          </DialogTitle>
+        </DialogHeader>
+        <select
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
+          disabled={pending}
+          className="h-10 rounded-xl border border-home-border bg-home-surface px-3 text-xs text-white outline-none focus:border-home-orange"
+        >
+          <option value="">Selecione...</option>
+          {options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <DialogFooter>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => onOpenChange(false)}
+            className="h-9 rounded-xl border border-home-border px-3 text-xs font-semibold disabled:opacity-40"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={!value || pending}
+            onClick={onConfirm}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-home-orange px-3 text-xs font-bold text-white disabled:opacity-40"
+          >
+            {pending ? <Loader2 className="size-3.5 animate-spin" /> : null}
+            Confirmar
           </button>
         </DialogFooter>
       </DialogContent>

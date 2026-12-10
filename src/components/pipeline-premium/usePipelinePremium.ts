@@ -465,6 +465,7 @@ export function usePipelinePremium() {
     empty: countsQuery.isSuccess && filteredTotal === 0 && opportunities.length === 0,
     totalLeads: allCountsQuery.data ? totals.total : null,
     pageSize: PIPELINE_PAGE_SIZE,
+    canDelete: Boolean(contextQuery.data?.canDelete),
     members: membersQuery.data ?? [],
     lists: listsQuery.data ?? [],
     filters,

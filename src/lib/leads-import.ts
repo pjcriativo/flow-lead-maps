@@ -74,7 +74,6 @@ export async function importLeadsBatch(params: {
       list_id: targetListId,
       status: "new",
       score: 0,
-      origem_fonte: "manual",
       sem_contato: !hasPhone && !email,
       has_phone: hasPhone,
       has_website: Boolean(website),
