@@ -507,6 +507,7 @@ export function LeadsPremiumView({
         lists={leadsState.lists}
         onOpenChange={setImportOpen}
         onImported={refreshAll}
+        onPullInternalList={(listId) => leadsState.setSelectedList(listId)}
       />
       <LeadBulkMessageDialog
         open={bulkMessageOpen}

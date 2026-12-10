@@ -1,5 +1,6 @@
 // Cabeçalho da Central de Listas Premium com ambient glow e background fotográfico aprovado
 import { cn } from "@/lib/utils";
+import { HelpTip } from "@/components/ui/help-tip";
 
 interface ListasHeaderProps {
   className?: string;
@@ -22,9 +23,12 @@ export function ListasHeader({ className }: ListasHeaderProps) {
       </div>
 
       <div className="relative z-10 max-w-3xl">
-        <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-          Minhas Listas
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            Minhas Listas
+          </h1>
+          <HelpTip id="listas_gestao" />
+        </div>
         <p className="mt-1 text-xs text-home-muted sm:text-sm leading-relaxed">
           Seu centro de comando para organizar listas de prospecção, definir a estratégia comercial e conectar com campanhas.
         </p>

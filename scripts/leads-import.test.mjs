@@ -124,3 +124,31 @@ test("PipelinePremiumView enables Lista mode with Mover etapa, Trocar responsave
   assert.match(listView, /Trocar responsável/);
   assert.match(listView, /Excluir/);
 });
+
+test("HelpTip supports hover and click and covers all core modules", () => {
+  const helpTip = readFileSync("src/components/ui/help-tip.tsx", "utf8");
+  const tutorials = readFileSync("src/lib/help-tutorials.ts", "utf8");
+  const importDialog = readFileSync("src/components/leads-premium/LeadImportDialog.tsx", "utf8");
+  assert.match(helpTip, /onMouseEnter=/);
+  assert.match(helpTip, /onMouseLeave=/);
+  assert.match(helpTip, /onClick=/);
+  for (const id of [
+    "home_visao_geral",
+    "leads_central",
+    "leads_importar",
+    "leads_disparo_lote",
+    "listas_gestao",
+    "pipeline_visao",
+    "pipeline_lista_massa",
+    "maps_busca",
+    "agentes_orquestrador",
+    "propostas_central",
+    "contratos_central",
+    "campanhas_central",
+    "financeiro_central",
+  ]) {
+    assert.ok(tutorials.includes(`${id}:`), `missing tutorial ${id}`);
+  }
+  assert.match(importDialog, /Puxar Lista Interna/);
+  assert.match(importDialog, /handlePullInternal/);
+});

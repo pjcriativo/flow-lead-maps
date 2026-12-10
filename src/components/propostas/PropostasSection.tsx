@@ -1,6 +1,7 @@
 // Redesign Premium — Tela "Propostas Comerciais" (Gestão → Propostas)
 // Fiel ao layout visual final aprovado com máxima precisão e preservação 100% operacional das funções reais.
 import React, { useEffect, useMemo, useState } from "react";
+import { HelpTip } from "@/components/ui/help-tip";
 import {
   AlertCircle,
   AlertTriangle,
@@ -414,9 +415,12 @@ export function PropostasSection() {
             <span className="text-neutral-200">Propostas</span>
           </nav>
 
-          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl mt-1">
-            Propostas Comerciais
-          </h1>
+          <div className="mt-1 flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Propostas Comerciais
+            </h1>
+            <HelpTip id="propostas_central" />
+          </div>
           <p className="mt-0.5 text-xs text-neutral-400 sm:text-sm">
             Crie, acompanhe, aprove e envie propostas profissionais que encantam seus clientes.
           </p>

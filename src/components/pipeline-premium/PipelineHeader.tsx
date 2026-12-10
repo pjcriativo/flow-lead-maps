@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ChevronDown, LayoutGrid, List, Plus } from "lucide-react";
+import { HelpTip } from "@/components/ui/help-tip";
 import { cn } from "@/lib/utils";
 
 interface PipelineHeaderProps {
@@ -33,7 +34,10 @@ export function PipelineHeader({
       )}
     >
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white sm:text-[28px]">Pipeline</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-[28px]">Pipeline</h1>
+          <HelpTip id="pipeline_visao" />
+        </div>
         <p className="mt-1 text-xs text-home-muted sm:text-[13px]">
           Acompanhe e gerencie suas oportunidades de vendas em todas as etapas.
         </p>

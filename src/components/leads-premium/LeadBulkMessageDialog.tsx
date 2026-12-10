@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Send, Smartphone } from "lucide-react";
+import { HelpTip } from "@/components/ui/help-tip";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -238,7 +239,8 @@ export function LeadBulkMessageDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base font-bold">
             <Send className="size-4 text-home-orange" />
-            Disparar mensagem WhatsApp ({leadIds.length} lead(s))
+            <span>Disparar mensagem WhatsApp ({leadIds.length} lead(s))</span>
+            <HelpTip id="leads_disparo_lote" />
           </DialogTitle>
         </DialogHeader>
 

@@ -4,6 +4,7 @@
 // tabela completa paginada, painel direito da proposta/contrato selecionado, documentos e sugestões de IA.
 
 import React, { useEffect, useMemo, useState } from "react";
+import { HelpTip } from "@/components/ui/help-tip";
 import DOMPurify from "dompurify";
 import {
   AlertCircle,
@@ -311,9 +312,12 @@ export function ContratosSection() {
                       <ScrollText className="size-5" />
                     </div>
                     <div>
-                      <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                        Contratos
-                      </h1>
+                      <div className="flex items-center gap-2">
+                        <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                          Contratos
+                        </h1>
+                        <HelpTip id="contratos_central" />
+                      </div>
                       <p className="mt-0.5 text-xs text-neutral-400 sm:text-sm">
                         Gerencie contratos, assinaturas e renovações com segurança e agilidade.
                       </p>

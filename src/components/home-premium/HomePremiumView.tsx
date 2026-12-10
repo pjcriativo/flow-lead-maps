@@ -37,6 +37,7 @@ import {
 } from "recharts";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import { HelpTip } from "@/components/ui/help-tip";
 import { DashboardHeader } from "./DashboardHeader";
 import {
   CHANNELS,
@@ -107,9 +108,12 @@ export function OverviewHero({ name, onNewCampaign }: { name: string; onNewCampa
   return (
     <div className="flex h-full flex-col justify-between gap-4 py-1">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-home-foreground sm:text-[28px]">
-          Olá, {firstName}! <span aria-hidden="true">👋</span>
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-home-foreground sm:text-[28px]">
+            Olá, {firstName}! <span aria-hidden="true">👋</span>
+          </h1>
+          <HelpTip id="home_visao_geral" />
+        </div>
         <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-home-muted">
           Aqui está o resumo da sua operação no Flow Business. Continue prospectando e gerando mais
           oportunidades.

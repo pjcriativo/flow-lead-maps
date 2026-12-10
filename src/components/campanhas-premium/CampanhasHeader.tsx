@@ -1,5 +1,6 @@
 import { LayoutTemplate, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { HelpTip } from "@/components/ui/help-tip";
 import { cn } from "@/lib/utils";
 
 interface CampanhasHeaderProps {
@@ -29,9 +30,12 @@ export function CampanhasHeader({
       )}
     >
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-          Campanhas
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            Campanhas
+          </h1>
+          <HelpTip id="campanhas_central" />
+        </div>
         <p className="mt-1 text-xs text-home-muted sm:text-sm">
           Crie, acompanhe e gerencie campanhas comerciais com IA, sites, propostas e envios em um só lugar.
         </p>

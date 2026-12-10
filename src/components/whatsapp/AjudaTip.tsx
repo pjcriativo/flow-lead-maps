@@ -1,15 +1,42 @@
+import { useRef, useState } from "react";
 import { CircleHelp } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AJUDA_WA, type AjudaWa, type AjudaWaId } from "./ajuda-whatsapp";
 
 // Bolinha "?" com explicação clara: abre ao passar o mouse, focar (teclado) ou tocar (celular).
 export function AjudaTip({ id }: { id: AjudaWaId }) {
+  const [open, setOpen] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
   const ajuda: AjudaWa = AJUDA_WA[id];
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const handleMouseEnter = () => {
+    cancelClose();
+    setOpen(true);
+  };
+
+  const handleMouseLeave = () => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => setOpen(false), 150);
+  };
+
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen((prev) => !prev);
+          }}
           aria-label={`Ajuda: ${ajuda.titulo}`}
           className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/15 text-home-muted transition-colors hover:border-home-orange/50 hover:text-home-orange focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-home-orange"
         >
@@ -18,7 +45,9 @@ export function AjudaTip({ id }: { id: AjudaWaId }) {
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-80 max-w-[calc(100vw-2rem)] space-y-2 border border-white/10 bg-[#121724] p-3 text-xs leading-relaxed text-white"
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        className="z-[80] w-80 max-w-[calc(100vw-2rem)] space-y-2 border border-white/10 bg-[#121724] p-3 text-xs leading-relaxed text-white shadow-2xl"
       >
         <p className="text-sm font-bold">{ajuda.titulo}</p>
         <div>

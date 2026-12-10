@@ -7,6 +7,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { HelpTip } from "@/components/ui/help-tip";
 import { LeadScoreBadge } from "@/components/leads-premium/LeadScoreBadge";
 import {
   PIPELINE_STAGE_DEFINITIONS,
@@ -176,6 +177,7 @@ export function PipelineListView({
             />
             <span>{selectedIds.size} selecionados</span>
           </label>
+          <HelpTip id="pipeline_lista_massa" />
 
           <button
             type="button"

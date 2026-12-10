@@ -1,4 +1,5 @@
 import { ChevronRight, History, MapPin } from "lucide-react";
+import { HelpTip } from "@/components/ui/help-tip";
 
 interface GoogleMapsHeaderProps {
   onOpenHistorico?: () => void;
@@ -24,7 +25,10 @@ export function GoogleMapsHeader({ onOpenHistorico }: GoogleMapsHeaderProps) {
             <MapPin className="size-6" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">Google Maps</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-white">Google Maps</h1>
+              <HelpTip id="maps_busca" />
+            </div>
             <p className="text-xs text-home-muted mt-0.5">
               Encontre empresas locais com telefone, site, redes sociais e muito mais. Pesquise por
               nicho, cidade e região.

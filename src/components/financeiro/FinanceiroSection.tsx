@@ -6,6 +6,7 @@
 // e preservação completa das integrações reais existentes.
 
 import React, { useEffect, useMemo, useState } from "react";
+import { HelpTip } from "@/components/ui/help-tip";
 import {
   AlertCircle,
   AlertTriangle,
@@ -392,9 +393,12 @@ export function FinanceiroSection() {
                 <FileText className="size-5" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                  Painel Financeiro
-                </h1>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                    Painel Financeiro
+                  </h1>
+                  <HelpTip id="financeiro_central" />
+                </div>
                 <p className="mt-0.5 text-xs text-neutral-400 sm:text-sm">
                   Acompanhe receitas, despesas, contratos, cobranças e o desempenho financeiro da sua empresa.
                 </p>

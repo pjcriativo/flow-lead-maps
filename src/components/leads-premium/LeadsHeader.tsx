@@ -1,4 +1,5 @@
 import { Download, Loader2, Plus, Upload } from "lucide-react";
+import { HelpTip } from "@/components/ui/help-tip";
 import { cn } from "@/lib/utils";
 
 interface LeadsHeaderProps {
@@ -24,7 +25,10 @@ export function LeadsHeader({
       )}
     >
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white sm:text-[28px]">Leads</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-[28px]">Leads</h1>
+          <HelpTip id="leads_central" />
+        </div>
         <p className="mt-1 text-xs text-home-muted sm:text-[13px]">
           Gerencie todos os leads capturados em seus canais de aquisição.
         </p>

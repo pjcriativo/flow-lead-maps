@@ -1,6 +1,7 @@
 // Tela 01 — Agentes & Automações · Painel Geral
 // Reprodução fiel e de altíssima precisão do layout executivo aprovado.
 import React, { useState } from "react";
+import { HelpTip } from "@/components/ui/help-tip";
 import {
   ArrowRight,
   BarChart3,
@@ -290,9 +291,12 @@ export function AgentesAutomacoesView({ onRevisar }: { onRevisar?: () => void })
                 <ChevronRight className="size-3 text-neutral-500" />
                 <span>Visão Geral</span>
               </nav>
-              <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Agentes &amp; Automações
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  Agentes &amp; Automações
+                </h1>
+                <HelpTip id="agentes_orquestrador" />
+              </div>
               <p className="mt-1 text-xs text-neutral-400 sm:text-sm">
                 O CEO de IA coordena toda a operação comercial com agentes autônomos, em modo copiloto.
               </p>
