@@ -273,7 +273,15 @@ function Dashboard() {
           section === "influencers" ||
           section === "whatsapp" ||
           section === "automacao" ||
-          section === "propostas"
+          section === "propostas" ||
+          section === "buscar" ||
+          section === "contratos" ||
+          section === "financeiro" ||
+          section === "redesign" ||
+          section === "publicar" ||
+          section === "suporte" ||
+          section === "notificacoes" ||
+          section === "settings"
           ? "bg-home-background text-home-foreground"
           : "bg-background text-foreground",
       )}
