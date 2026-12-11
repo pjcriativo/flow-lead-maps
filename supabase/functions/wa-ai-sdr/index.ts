@@ -1,0 +1,380 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
+import { comCors, corsHeaders, json } from "../_shared/cors.ts";
+import { resolverChave } from "../_shared/chaves.ts";
+import {
+  enviarTextoInstancia,
+  instanciaDaOrgComToken,
+  selecionarChipParaEnvio,
+} from "../_shared/wa.ts";
+import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
+
+const OPT_OUT_REGEX =
+  /\b(sair|parar|pare|stop|nao tenho interesse|não tenho interesse|remover|descadastrar|bloquea|bloquear)\b/i;
+
+type SdrResult = {
+  reply: string;
+  stage: "responded" | "enriched" | "proposta_enviada" | "meeting" | "lost";
+  reason: string;
+  handoff_human?: boolean;
+};
+
+function sanitizeSnippet(text: string, max = 140): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function parseJsonFromLlm(raw: string): SdrResult | null {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]);
+    const allowed = new Set(["responded", "enriched", "proposta_enviada", "meeting", "lost"]);
+    const stage = allowed.has(parsed.stage) ? parsed.stage : "responded";
+    const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
+    const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : "Resposta qualificada pela IA";
+    if (!reply) return null;
+    return {
+      reply,
+      stage,
+      reason,
+      handoff_human: Boolean(parsed.handoff_human),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function generateSdrReply(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  admin: any,
+  params: {
+    systemPrompt: string;
+    leadContext: string;
+    history: Array<{ role: "user" | "assistant"; content: string }>;
+  },
+): Promise<SdrResult> {
+  const anthropicKey = await resolverChave(admin, "ANTHROPIC_API_KEY");
+  const openaiKey = await resolverChave(admin, "OPENAI_API_KEY");
+
+  const instruction = `${params.systemPrompt}
+
+Contexto do lead:
+${params.leadContext}
+
+Responda EXCLUSIVAMENTE em JSON válido com as chaves:
+{
+  "reply": "mensagem curta, cordial e direta em português (máximo 2-3 frases) para WhatsApp",
+  "stage": "responded" | "enriched" | "proposta_enviada" | "meeting" | "lost",
+  "reason": "motivo curto da classificação para o Kanban",
+  "handoff_human": true ou false (true se o lead pediu ligação, reunião, proposta ou atendimento humano)
+}`;
+
+  if (anthropicKey) {
+    try {
+      const resp = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": anthropicKey,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: "claude-3-5-haiku-latest",
+          max_tokens: 350,
+          system: instruction,
+          messages: params.history.length > 0
+            ? params.history
+            : [{ role: "user", content: "Olá, tenho interesse!" }],
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const text = data?.content?.[0]?.text ?? "";
+        const parsed = parseJsonFromLlm(text);
+        if (parsed) return parsed;
+      }
+    } catch {
+      /* fallback below */
+    }
+  }
+
+  if (openaiKey) {
+    try {
+      const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${openaiKey}`,
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          temperature: 0.4,
+          max_tokens: 350,
+          messages: [
+            { role: "system", content: instruction },
+            ...(params.history.length > 0
+              ? params.history
+              : [{ role: "user" as const, content: "Olá, tenho interesse!" }]),
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const text = data?.choices?.[0]?.message?.content ?? "";
+        const parsed = parseJsonFromLlm(text);
+        if (parsed) return parsed;
+      }
+    } catch {
+      /* fallback below */
+    }
+  }
+
+  return {
+    reply:
+      "Perfeito! Obrigado pelo retorno. Já direcionei seu contato para um especialista do nosso time comercial dar sequência por aqui ou por ligação. Qual o melhor horário para falarmos?",
+    stage: "responded",
+    reason: "Lead respondeu e foi encaminhado ao CRM Kanban",
+    handoff_human: true,
+  };
+}
+
+Deno.serve(
+  comCors(async (req) => {
+    if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
+    if (req.method !== "POST") return json({ error: "Método não permitido" }, 405, req);
+
+    const workerSecret = Deno.env.get("WA_WORKER_SECRET") ?? Deno.env.get("CRON_SECRET") ?? "";
+    const headerSecret = req.headers.get("x-wa-worker-secret") ?? req.headers.get("x-cron-secret") ?? "";
+    const authHeader = req.headers.get("Authorization") ?? "";
+    const serviceRole = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+
+    const authorizedInternal =
+      (workerSecret && headerSecret === workerSecret) ||
+      (serviceRole && authHeader === `Bearer ${serviceRole}`);
+
+    if (!authorizedInternal) {
+      return json({ error: "Não autorizado." }, 401, req);
+    }
+
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const admin = createClient(url, serviceRole, { auth: { persistSession: false } });
+
+    const body = await req.json().catch(() => ({}));
+    const orgId = typeof body.org_id === "string" ? body.org_id.trim() : "";
+    const conversationId = typeof body.conversation_id === "string" ? body.conversation_id.trim() : "";
+    const inboundText = typeof body.inbound_text === "string" ? body.inbound_text.trim() : "";
+
+    if (!orgId || !conversationId) {
+      return json({ error: "org_id e conversation_id são obrigatórios." }, 422, req);
+    }
+
+    const { data: conversa } = await admin
+      .from("wa_conversas")
+      .select(
+        "id,org_id,instancia_id,normalized_phone,remote_contact_id,contact_name,lead_id,campanha_id,ai_enabled,ai_paused,ai_turns_count,ai_prompt",
+      )
+      .eq("id", conversationId)
+      .eq("org_id", orgId)
+      .maybeSingle();
+
+    if (!conversa) return json({ ok: true, skipped: "conversation_not_found" }, 200, req);
+    if (!conversa.ai_enabled || conversa.ai_paused) {
+      return json({ ok: true, skipped: "ai_disabled_or_paused" }, 200, req);
+    }
+
+    const { data: campanha } = conversa.campanha_id
+      ? await admin
+          .from("campanhas")
+          .select("id,nome,ai_auto_reply,ai_prompt,ai_max_turns,ai_target_stage")
+          .eq("id", conversa.campanha_id)
+          .eq("org_id", orgId)
+          .maybeSingle()
+      : { data: null };
+
+    const { data: lead } = conversa.lead_id
+      ? await admin
+          .from("leads")
+          .select("id,business_name,owner_name,city,state,category,status,whatsapp_opt_out")
+          .eq("id", conversa.lead_id)
+          .eq("org_id", orgId)
+          .maybeSingle()
+      : { data: null };
+
+    if (lead?.whatsapp_opt_out) {
+      await admin
+        .from("wa_conversas")
+        .update({ ai_paused: true, updated_at: new Date().toISOString() })
+        .eq("id", conversa.id)
+        .eq("org_id", orgId);
+      return json({ ok: true, skipped: "lead_opted_out" }, 200, req);
+    }
+
+    // 1) Verifica pedido de opt-out
+    if (inboundText && OPT_OUT_REGEX.test(inboundText)) {
+      if (lead?.id) {
+        await admin
+          .from("leads")
+          .update({
+            whatsapp_opt_out: true,
+            whatsapp_opt_out_at: new Date().toISOString(),
+          })
+          .eq("id", lead.id)
+          .eq("org_id", orgId);
+
+        await admin.rpc("wa_ai_move_lead_kanban", {
+          p_org: orgId,
+          p_lead_id: lead.id,
+          p_status: "lost",
+          p_conversa_id: conversa.id,
+          p_nota: `Opt-out solicitado: "${sanitizeSnippet(inboundText)}"`,
+        });
+      }
+      await admin
+        .from("wa_conversas")
+        .update({ ai_paused: true, updated_at: new Date().toISOString() })
+        .eq("id", conversa.id)
+        .eq("org_id", orgId);
+      return json({ ok: true, action: "opt_out" }, 200, req);
+    }
+
+    // 2) Move imediatamente o lead no Kanban assim que responde
+    const initialReplyStage = campanha?.ai_target_stage || "responded";
+    if (lead?.id && (lead.status === "new" || lead.status === "contacted")) {
+      await admin.rpc("wa_ai_move_lead_kanban", {
+        p_org: orgId,
+        p_lead_id: lead.id,
+        p_status: initialReplyStage,
+        p_conversa_id: conversa.id,
+        p_nota: inboundText
+          ? `Lead respondeu no WhatsApp: "${sanitizeSnippet(inboundText)}"`
+          : "Lead respondeu no WhatsApp",
+      });
+    }
+
+    const maxTurns = Number(campanha?.ai_max_turns ?? 6) || 6;
+    if ((conversa.ai_turns_count ?? 0) >= maxTurns) {
+      await admin
+        .from("wa_conversas")
+        .update({ ai_paused: true, updated_at: new Date().toISOString() })
+        .eq("id", conversa.id)
+        .eq("org_id", orgId);
+      await admin.from("wa_conversa_notas").insert({
+        org_id: orgId,
+        conversa_id: conversa.id,
+        author_id: null,
+        body: `[Agente IA] Limite de ${maxTurns} turnos atingido. Conversa pausada para atendimento humano.`,
+      });
+      return json({ ok: true, action: "paused_max_turns" }, 200, req);
+    }
+
+    // 3) Carrega histórico da conversa
+    const { data: msgs } = await admin
+      .from("wa_mensagens")
+      .select("direcao,texto,criado_em")
+      .eq("conversa_id", conversa.id)
+      .eq("org_id", orgId)
+      .order("criado_em", { ascending: true })
+      .limit(12);
+
+    const history = (msgs ?? [])
+      .filter((m) => typeof m.texto === "string" && m.texto.trim().length > 0)
+      .map((m) => ({
+        role: (m.direcao === "in" ? "user" : "assistant") as "user" | "assistant",
+        content: String(m.texto).trim(),
+      }));
+
+    const systemPrompt =
+      conversa.ai_prompt ||
+      campanha?.ai_prompt ||
+      "Você é um SDR comercial consultivo. Seu objetivo é qualificar o interesse do lead, responder dúvidas brevemente e encaminhá-lo para reunião ou proposta com o vendedor.";
+
+    const leadContext = lead
+      ? `Empresa: ${lead.business_name ?? conversa.contact_name ?? "Empresa"} | Contato: ${lead.owner_name ?? conversa.contact_name ?? "Não informado"} | Nicho: ${lead.category ?? "Não informado"} | Cidade: ${lead.city ?? ""}/${lead.state ?? ""}`
+      : `Contato: ${conversa.contact_name ?? conversa.normalized_phone}`;
+
+    const decision = await generateSdrReply(admin, {
+      systemPrompt,
+      leadContext,
+      history,
+    });
+
+    // 4) Seleciona o chip da conversa (ou faz rodízio se indisponível) e envia
+    let chipId = conversa.instancia_id as string | null;
+    let resolved = chipId ? await instanciaDaOrgComToken(admin, orgId, chipId) : null;
+    if (!resolved) {
+      const escolha = await selecionarChipParaEnvio(admin, orgId, chipId);
+      if (!escolha.chipId) {
+        return json({ ok: false, error: "sem_chip_disponivel" }, 503, req);
+      }
+      chipId = escolha.chipId;
+      resolved = await instanciaDaOrgComToken(admin, orgId, chipId);
+    }
+    if (!resolved || !chipId) {
+      return json({ ok: false, error: "token_instancia_indisponivel" }, 503, req);
+    }
+
+    const recipient = conversa.normalized_phone || conversa.remote_contact_id;
+    const sendResult = await enviarTextoInstancia(resolved.token, recipient, decision.reply);
+    if (!sendResult.ok) {
+      return json({ ok: false, error: "provider_send_failed", detail: sendResult.error }, 502, req);
+    }
+
+    const now = new Date().toISOString();
+    const providerMessageId = extractProviderMessageId(sendResult.data);
+
+    await admin.from("wa_mensagens").insert({
+      org_id: orgId,
+      instancia_id: chipId,
+      conversa_id: conversa.id,
+      campanha_id: conversa.campanha_id,
+      lead_id: conversa.lead_id,
+      numero: conversa.normalized_phone,
+      remote_contact_id: conversa.remote_contact_id,
+      nome_contato: conversa.contact_name,
+      direcao: "out",
+      tipo: "text",
+      texto: decision.reply,
+      externo_id: providerMessageId,
+      status: "sent",
+      lida: true,
+      criado_em: now,
+    });
+
+    await admin
+      .from("wa_conversas")
+      .update({
+        ai_turns_count: (conversa.ai_turns_count ?? 0) + 1,
+        ai_last_reply_at: now,
+        ai_paused: Boolean(decision.handoff_human),
+        last_message_at: now,
+        last_message_preview: sanitizeSnippet(decision.reply, 120),
+        last_message_direction: "out",
+        last_outbound_at: now,
+        updated_at: now,
+      })
+      .eq("id", conversa.id)
+      .eq("org_id", orgId);
+
+    // 5) Atualiza etapa final no Kanban se a IA qualificou além do estágio inicial
+    if (lead?.id && decision.stage !== initialReplyStage) {
+      await admin.rpc("wa_ai_move_lead_kanban", {
+        p_org: orgId,
+        p_lead_id: lead.id,
+        p_status: decision.stage,
+        p_conversa_id: conversa.id,
+        p_nota: decision.reason,
+      });
+    }
+
+    return json(
+      {
+        ok: true,
+        conversation_id: conversa.id,
+        stage: decision.stage,
+        handoff_human: Boolean(decision.handoff_human),
+      },
+      200,
+      req,
+    );
+  }),
+);

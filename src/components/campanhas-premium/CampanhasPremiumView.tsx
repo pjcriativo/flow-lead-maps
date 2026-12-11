@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Bot } from "lucide-react";
 import { DashboardHeader } from "@/components/home-premium/DashboardHeader";
 import { GestaoProducaoView } from "./GestaoProducaoView";
 import { ResultadosCampanhaView } from "./ResultadosCampanhaView";
@@ -24,6 +25,7 @@ import { CampanhaSummaryPanel } from "./CampanhaSummaryPanel";
 import { CriarCampanhaModal } from "./CriarCampanhaModal";
 import { SelecionarCampanhaModal } from "./SelecionarCampanhaModal";
 import { CampanhaConfiguracaoWizard } from "./CampanhaConfiguracaoWizard";
+import { AiWhatsAppCampaignDialog } from "./AiWhatsAppCampaignDialog";
 
 export type CampanhasSubView = "central" | "estudio" | "gestao" | "resultados" | "templates";
 
@@ -82,6 +84,8 @@ export function CampanhasPremiumView({
 
   // Estados de modais e fluxos
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [channelFilter, setChannelFilter] = useState<"all" | "whatsapp" | "email">("all");
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [studioCampaignId, setStudioCampaignId] = useState<string | null>(null);
@@ -92,7 +96,7 @@ export function CampanhasPremiumView({
       setLoading(true);
       setLoadError(null);
       const [camps, redesignsResult, propostasResult] = await Promise.all([
-        listarCampanhas(),
+        listarCampanhas("all"),
         supabase.from("redesigns").select("id", { count: "exact", head: true }),
         supabase
           .from("propostas")
@@ -109,8 +113,13 @@ export function CampanhasPremiumView({
         id: c.id,
         name: c.nome,
         niche: c.list_name ?? "Lista não informada",
-        channel: "email",
-        channelLabel: "E-mail",
+        channel: c.canal,
+        channelLabel:
+          c.canal === "whatsapp"
+            ? c.ai_auto_reply
+              ? "WhatsApp · IA"
+              : "WhatsApp"
+            : "E-mail",
         leadsCount: c.total,
         etapa:
           c.enviado > 0
@@ -519,10 +528,47 @@ export function CampanhasPremiumView({
             "lg:grid-cols-[1fr_360px] xl:grid-cols-[1fr_390px] 2xl:grid-cols-[1fr_420px]",
           )}
         >
-          {/* Coluna Esquerda / Central: Tabela + Gráfico de Desempenho */}
+          {/* Coluna Esquerda / Central: Filtro de Canal + Tabela + Gráfico de Desempenho */}
           <div className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-home-border bg-home-surface/80 px-3 py-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { key: "all", label: "Todas" },
+                    { key: "whatsapp", label: "WhatsApp" },
+                    { key: "email", label: "E-mail" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setChannelFilter(tab.key)}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-xs font-medium transition",
+                      channelFilter === tab.key
+                        ? "bg-orange-500 text-white"
+                        : "text-home-muted hover:bg-white/5 hover:text-white",
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAiModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500"
+              >
+                <Bot className="h-3.5 w-3.5" /> Prospecção Automática IA (WhatsApp)
+              </button>
+            </div>
+
             <CampanhasTable
-              campanhas={campanhasList}
+              campanhas={
+                channelFilter === "all"
+                  ? campanhasList
+                  : campanhasList.filter((c) => c.channel === channelFilter)
+              }
               selectedCampanhaId={selectedCampanha?.id ?? null}
               onSelectCampanha={setSelectedCampanha}
               onOpenCampanha={handleOpenCampanha}
@@ -577,6 +623,14 @@ export function CampanhasPremiumView({
       <CriarCampanhaModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
+        onCreated={() => {
+          carregarDadosReais();
+        }}
+      />
+
+      <AiWhatsAppCampaignDialog
+        open={isAiModalOpen}
+        onClose={() => setIsAiModalOpen(false)}
         onCreated={() => {
           carregarDadosReais();
         }}

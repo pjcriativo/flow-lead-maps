@@ -116,6 +116,10 @@ verify_jwt = false
 # Worker server-to-server: exige WA_WORKER_SECRET e nao possui cron ativo.
 verify_jwt = false
 
+[functions.wa-ai-sdr]
+# Agente SDR server-to-server acionado pelo wa-webhook: exige WA_WORKER_SECRET ou service_role.
+verify_jwt = false
+
 [functions.resend-webhook]
 # Webhook do Resend. PÚBLICO — anti-spoof via assinatura HMAC Svix.
 verify_jwt = false

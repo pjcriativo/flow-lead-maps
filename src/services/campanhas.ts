@@ -22,11 +22,20 @@ type CampanhaRow = {
   id: string;
   list_id: string | null;
   nome: string;
+  canal: "email" | "whatsapp" | string;
   status: Campanha["status"];
   criada_em: string;
   atualizado_em: string;
   revisao: number;
+  ai_auto_reply?: boolean | null;
+  ai_prompt?: string | null;
   lead_lists: { name: string } | null;
+};
+
+export type CampanhaComCanal = Campanha & {
+  canal: "email" | "whatsapp";
+  ai_auto_reply?: boolean;
+  ai_prompt?: string | null;
 };
 
 const CONTAGEM_VAZIA = {
@@ -43,14 +52,20 @@ const CONTAGEM_VAZIA = {
  * lead aprovado cuja proposta já saiu (proposta.status='enviada'). Filtra por CANAL
  * (default 'email' — preserva a tela de e-mail; a tela de WhatsApp passa 'whatsapp'). */
 export async function listarCampanhas(
-  canal: "email" | "whatsapp" = "email",
+  canal: "email" | "whatsapp" | "all" = "email",
   orgId?: string,
-): Promise<Campanha[]> {
+): Promise<CampanhaComCanal[]> {
   let campaignsQuery = supabase
     .from("campanhas")
-    .select("id, list_id, nome, status, criada_em, atualizado_em, revisao, lead_lists(name)")
-    .eq("canal", canal)
+    .select(
+      "id, list_id, nome, canal, status, criada_em, atualizado_em, revisao, ai_auto_reply, ai_prompt, lead_lists(name)",
+    )
     .order("criada_em", { ascending: false });
+  if (canal !== "all") {
+    campaignsQuery = campaignsQuery.eq("canal", canal);
+  } else {
+    campaignsQuery = campaignsQuery.in("canal", ["email", "whatsapp"]);
+  }
   let campaignLeadsQuery = supabase
     .from("campanha_leads")
     .select("campanha_id, estado, proposta_id");
@@ -58,26 +73,44 @@ export async function listarCampanhas(
     .from("propostas")
     .select("id, status")
     .not("campanha_id", "is", null);
+  let waEnviosQuery = supabase
+    .from("wa_envios")
+    .select("campanha_id, status");
   if (orgId) {
     campaignsQuery = campaignsQuery.eq("org_id", orgId);
     campaignLeadsQuery = campaignLeadsQuery.eq("org_id", orgId);
     proposalsQuery = proposalsQuery.eq("org_id", orgId);
+    waEnviosQuery = waEnviosQuery.eq("org_id", orgId);
   }
   const [
     { data: camps, error: cErr },
     { data: cls, error: clErr },
     { data: props, error: pErr },
     { data: emailRecipients, error: recipientsError },
+    { data: waEnvios },
   ] = await Promise.all([
     campaignsQuery,
     campaignLeadsQuery,
     proposalsQuery,
     supabase.from("campanha_email_destinatarios").select("campanha_id").eq("selecionado", true),
+    waEnviosQuery,
   ]);
   if (cErr) throwPersistenceError(cErr);
   if (clErr) throwPersistenceError(clErr);
   if (pErr) throwPersistenceError(pErr);
   if (recipientsError) throwPersistenceError(recipientsError);
+
+  const waCounts = new Map<string, typeof CONTAGEM_VAZIA>();
+  const waSentStatuses = new Set(["accepted", "sent", "delivered", "read"]);
+  for (const row of (waEnvios ?? []) as Array<{ campanha_id: string | null; status: string }>) {
+    if (!row.campanha_id) continue;
+    const w = waCounts.get(row.campanha_id) ?? { ...CONTAGEM_VAZIA };
+    w.total += 1;
+    if (waSentStatuses.has(row.status)) w.enviado += 1;
+    else if (row.status === "failed") w.erro += 1;
+    else w.pendente += 1;
+    waCounts.set(row.campanha_id, w);
+  }
 
   const emailRecipientCounts = new Map<string, number>();
   for (const recipient of emailRecipients ?? []) {
@@ -110,21 +143,31 @@ export async function listarCampanhas(
     contagem.set(cl.campanha_id, c);
   }
 
-  return ((camps ?? []) as CampanhaRow[]).map((c) => ({
-    id: c.id,
-    list_id: c.list_id,
-    list_name: c.lead_lists?.name ?? "Lista removida",
-    nome: c.nome,
-    status: c.status,
-    criada_em: c.criada_em,
-    atualizado_em: c.atualizado_em,
-    revisao: c.revisao,
-    ...(contagem.get(c.id) ?? {
-      ...CONTAGEM_VAZIA,
-      total: emailRecipientCounts.get(c.id) ?? 0,
-      pendente: emailRecipientCounts.get(c.id) ?? 0,
-    }),
-  }));
+  return ((camps ?? []) as unknown as CampanhaRow[]).map((c) => {
+    const canalResolvido: "email" | "whatsapp" = c.canal === "whatsapp" ? "whatsapp" : "email";
+    const stats =
+      canalResolvido === "whatsapp"
+        ? (waCounts.get(c.id) ?? { ...CONTAGEM_VAZIA })
+        : (contagem.get(c.id) ?? {
+            ...CONTAGEM_VAZIA,
+            total: emailRecipientCounts.get(c.id) ?? 0,
+            pendente: emailRecipientCounts.get(c.id) ?? 0,
+          });
+    return {
+      id: c.id,
+      list_id: c.list_id,
+      list_name: c.lead_lists?.name ?? "Lista removida",
+      nome: c.nome,
+      canal: canalResolvido,
+      ai_auto_reply: Boolean(c.ai_auto_reply),
+      ai_prompt: c.ai_prompt ?? null,
+      status: c.status,
+      criada_em: c.criada_em,
+      atualizado_em: c.atualizado_em,
+      revisao: c.revisao,
+      ...stats,
+    };
+  });
 }
 
 /** Cria a campanha a partir de uma lista. CUSTO ZERO: NÃO gera site nem proposta —

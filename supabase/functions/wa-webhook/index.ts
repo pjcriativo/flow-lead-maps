@@ -227,6 +227,50 @@ async function handleWebhook(req: Request): Promise<Response> {
   }
 
   const persisted = Array.isArray(ingested) ? ingested[0] : ingested;
+
+  if (persisted?.inserted && persisted?.conversation_id) {
+    const { data: convAi } = await admin
+      .from("wa_conversas")
+      .select("id,ai_enabled,ai_paused")
+      .eq("id", persisted.conversation_id)
+      .eq("org_id", inst.org_id)
+      .maybeSingle();
+
+    if (convAi?.ai_enabled && !convAi?.ai_paused) {
+      const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+      const workerSecret =
+        Deno.env.get("WA_WORKER_SECRET") ?? Deno.env.get("CRON_SECRET") ?? "";
+      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+      if (supabaseUrl && (workerSecret || serviceKey)) {
+        const triggerPromise = fetch(`${supabaseUrl}/functions/v1/wa-ai-sdr`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(workerSecret ? { "x-wa-worker-secret": workerSecret } : {}),
+            ...(serviceKey ? { authorization: `Bearer ${serviceKey}` } : {}),
+          },
+          body: JSON.stringify({
+            org_id: inst.org_id,
+            conversation_id: persisted.conversation_id,
+            message_id: persisted.message_id,
+            inbound_text: inbound.texto ?? "",
+          }),
+        }).catch((err) => console.error("wa-webhook ai-sdr trigger error", err));
+
+        // deno-lint-ignore no-explicit-any
+        const rt = (globalThis as any).EdgeRuntime;
+        if (rt && typeof rt.waitUntil === "function") {
+          rt.waitUntil(triggerPromise);
+        } else {
+          await Promise.race([
+            triggerPromise,
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+          ]);
+        }
+      }
+    }
+  }
+
   return json({ ok: true, stored: true, duplicate: !persisted?.inserted });
 }
 

@@ -110,7 +110,7 @@ Deno.serve(async (req) => {
         admin
           .from("campanhas")
           .select(
-            "id,nome,status,list_id,criada_em,scheduled_at,schedule_timezone,dispatch_enabled",
+            "id,nome,status,list_id,criada_em,scheduled_at,schedule_timezone,dispatch_enabled,ai_auto_reply,ai_prompt",
           )
           .eq("org_id", context.orgId)
           .eq("canal", "whatsapp")
@@ -238,7 +238,27 @@ Deno.serve(async (req) => {
         p_timezone: timezone(body.timezone),
       });
       if (error) throw error;
-      return json({ ok: true, campaign: Array.isArray(data) ? data[0] : data }, 201, req);
+      const created = Array.isArray(data) ? data[0] : data;
+      const aiAutoReply = body.ai_auto_reply === true;
+      const aiPrompt = text(body.ai_prompt);
+      const aiMaxTurns =
+        typeof body.ai_max_turns === "number" && body.ai_max_turns >= 1 && body.ai_max_turns <= 20
+          ? Math.trunc(body.ai_max_turns)
+          : 6;
+      const aiTargetStage = text(body.ai_target_stage) ?? "responded";
+      if (created?.id && (aiAutoReply || aiPrompt)) {
+        await admin
+          .from("campanhas")
+          .update({
+            ai_auto_reply: aiAutoReply,
+            ai_prompt: aiPrompt,
+            ai_max_turns: aiMaxTurns,
+            ai_target_stage: aiTargetStage,
+          })
+          .eq("id", created.id)
+          .eq("org_id", context.orgId);
+      }
+      return json({ ok: true, campaign: created }, 201, req);
     }
 
     const campaignId = text(body.campaign_id);

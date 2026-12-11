@@ -393,6 +393,64 @@ Deno.serve(async (req) => {
           providerResponse: safeProviderResponse(result.data),
         });
         await registerCampaignHealth(admin, delivery, { success: true });
+        try {
+          const { data: campMeta } = await admin
+            .from("campanhas")
+            .select("ai_auto_reply,ai_prompt")
+            .eq("id", delivery.campanha_id)
+            .eq("org_id", delivery.org_id)
+            .maybeSingle();
+
+          await admin
+            .from("leads")
+            .update({ status: "contacted", last_contacted_at: now })
+            .eq("id", delivery.lead_id)
+            .eq("org_id", delivery.org_id)
+            .eq("status", "new");
+
+          const digits = String(delivery.recipient).replace(/\D/g, "");
+          const remoteJid = `${digits}@s.whatsapp.net`;
+          const { data: existingConv } = await admin
+            .from("wa_conversas")
+            .select("id")
+            .eq("org_id", delivery.org_id)
+            .eq("normalized_phone", digits)
+            .limit(1)
+            .maybeSingle();
+
+          const convPatch = {
+            campanha_id: delivery.campanha_id,
+            lead_id: delivery.lead_id,
+            instancia_id: escolha.chipId,
+            last_message_at: now,
+            last_outbound_at: now,
+            last_message_preview: delivery.mensagem.slice(0, 120),
+            last_message_direction: "out",
+            updated_at: now,
+            ...(campMeta?.ai_auto_reply
+              ? { ai_enabled: true, ai_paused: false, ai_prompt: campMeta.ai_prompt ?? null }
+              : {}),
+          };
+
+          if (existingConv?.id) {
+            await admin
+              .from("wa_conversas")
+              .update(convPatch)
+              .eq("id", existingConv.id)
+              .eq("org_id", delivery.org_id);
+          } else {
+            await admin.from("wa_conversas").insert({
+              org_id: delivery.org_id,
+              normalized_phone: digits,
+              remote_contact_id: remoteJid,
+              status: "aberta",
+              origin: "campanha",
+              ...convPatch,
+            });
+          }
+        } catch (syncErr) {
+          console.error("wa-send-worker post-send CRM/AI sync warning", syncErr);
+        }
         summary.accepted++;
         continue;
       }

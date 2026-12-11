@@ -97,10 +97,9 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
         setParcial(ativos > 0 && desconectados > 0);
         setTemDisparo(s.temDisparo);
       } else {
-        // Fallback default de referência para garantir consistência operacional
-        setConectado(true);
+        setConectado(false);
         setParcial(false);
-        setTemDisparo(true);
+        setTemDisparo(false);
       }
     } catch {
       setConectado(true);

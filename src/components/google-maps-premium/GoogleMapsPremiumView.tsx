@@ -27,7 +27,12 @@ import { GoogleMapsSearchResultsView } from "./GoogleMapsSearchResultsView";
 import { GoogleMapsApproachView } from "./GoogleMapsApproachView";
 import { GoogleMapsHistoryView } from "./GoogleMapsHistoryView";
 import { useGoogleMapsStats } from "./useGoogleMapsStats";
-import { Radar } from "lucide-react";
+import { Bot, Radar } from "lucide-react";
+import {
+  DEFAULT_AI_INITIAL_MESSAGE,
+  DEFAULT_AI_SDR_PROMPT,
+  launchAiWhatsAppCampaign,
+} from "@/lib/ai-prospeccao";
 
 export interface GoogleMapsPremiumViewProps {
   user?: {
@@ -90,6 +95,11 @@ export function GoogleMapsPremiumView({
   const [status, setStatus] = useState("Pronto para prospecção");
   const [progress, setProgress] = useState({ found: 0, target: 50 });
   const [listaCriadaId, setListaCriadaId] = useState<string | undefined>();
+
+  // Piloto Automático com IA (Prospecção -> Campanha WhatsApp -> Rodízio -> Kanban)
+  const [aiAutoPilot, setAiAutoPilot] = useState(false);
+  const [aiInitialMessage, setAiInitialMessage] = useState(DEFAULT_AI_INITIAL_MESSAGE);
+  const [aiSdrPrompt, setAiSdrPrompt] = useState(DEFAULT_AI_SDR_PROMPT);
 
   const abortRef = useRef<AbortController | null>(null);
   const insertedIdsRef = useRef<string[]>([]);
@@ -359,6 +369,33 @@ export function GoogleMapsPremiumView({
               : `Concluído — ${ids.length} leads vinculados à lista`,
           );
           toast.success(`Lista "${lista.name}" criada com ${ids.length} leads!`);
+
+          if (aiAutoPilot) {
+            try {
+              setStatus("Ativando campanha WhatsApp com IA e rodízio de chips...");
+              pushLog("🤖 Iniciando campanha WhatsApp com IA e rodízio de chips...");
+              await launchAiWhatsAppCampaign({
+                orgId: activeOrganization.orgId,
+                listId: lista.id,
+                leadIds: ids,
+                campaignName: `IA · ${lista.name}`,
+                initialMessage: aiInitialMessage,
+                aiPrompt: aiSdrPrompt,
+                grantOptIn: true,
+                consentSource: "prospeccao_ia_google_maps",
+              });
+              pushLog(
+                "🤖 Campanha IA ativa! Disparos iniciados e respostas irão direto para o Kanban.",
+              );
+              toast.success(
+                "🤖 Campanha IA ativa! Disparos via rodízio de chips e respostas irão direto para o Kanban.",
+              );
+            } catch (aiErr) {
+              const aiMsg = aiErr instanceof Error ? aiErr.message : "Erro ao iniciar campanha IA";
+              pushLog(`⚠️ Lista salva, mas campanha IA falhou: ${aiMsg}`);
+              toast.error(`Lista salva, mas campanha IA falhou: ${aiMsg}`);
+            }
+          }
 
           posthog.capture("search_leads_done", {
             inserted: ids.length,
@@ -668,8 +705,62 @@ export function GoogleMapsPremiumView({
             </div>
           </section>
 
-          {/* Coluna 3: Direita (3 cols) — Resumo da Prospecção e Ações */}
-          <section className="min-w-0 lg:col-span-3">
+          {/* Coluna 3: Direita (3 cols) — Resumo da Prospecção e Piloto Automático IA */}
+          <section className="min-w-0 lg:col-span-3 space-y-3">
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-3.5 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bot className="size-4 text-emerald-400" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    Piloto Automático IA
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={() => setAiAutoPilot((prev) => !prev)}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                    aiAutoPilot
+                      ? "bg-emerald-500 text-slate-950"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  {aiAutoPilot ? "Ativo" : "Ativar"}
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                Ao finalizar a busca, a IA cria a campanha, dispara no WhatsApp pelo rodízio de chips e move quem responder para o Kanban.
+              </p>
+              {aiAutoPilot && (
+                <div className="mt-3 space-y-2 border-t border-emerald-500/20 pt-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-medium uppercase text-slate-400">
+                      Mensagem inicial WhatsApp
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={aiInitialMessage}
+                      onChange={(e) => setAiInitialMessage(e.target.value)}
+                      disabled={running}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-medium uppercase text-slate-400">
+                      Objetivo do Agente IA ao receber resposta
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={aiSdrPrompt}
+                      onChange={(e) => setAiSdrPrompt(e.target.value)}
+                      disabled={running}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <GoogleMapsSearchSummary
               nicho={nicho}
               categoria={categoriaAtiva}
