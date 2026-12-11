@@ -175,7 +175,7 @@ Deno.serve(async (req) => {
       admin
         .from("campanhas")
         .select(
-          "id,status,approved_at,dispatch_enabled,dispatch_interval_seconds,allowed_instance_ids",
+          "id,status,approved_at,dispatch_enabled,dispatch_interval_seconds,daily_limit_per_chip,allowed_instance_ids,send_window_start,send_window_end,schedule_timezone",
         )
         .eq("id", delivery.campanha_id)
         .eq("org_id", delivery.org_id)
@@ -229,6 +229,46 @@ Deno.serve(async (req) => {
       await completeAttempt(admin, delivery, { outcome: "blocked", errorCode: blockReason });
       summary.blocked++;
       continue;
+    }
+
+    // Janela horária configurada na campanha (send_window_start / send_window_end)
+    if (campaign?.send_window_start && campaign?.send_window_end) {
+      try {
+        const tz = String(campaign.schedule_timezone || "America/Sao_Paulo");
+        const nowLocal = new Intl.DateTimeFormat("en-GB", {
+          timeZone: tz,
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(new Date());
+        const startHHMM = String(campaign.send_window_start).slice(0, 5);
+        const endHHMM = String(campaign.send_window_end).slice(0, 5);
+        const insideWindow =
+          startHHMM <= endHHMM
+            ? nowLocal >= startHHMM && nowLocal <= endHHMM
+            : nowLocal >= startHHMM || nowLocal <= endHHMM;
+        if (!insideWindow) {
+          await admin
+            .from("wa_envios")
+            .update({
+              status: "queued",
+              worker_id: null,
+              reserved_at: null,
+              lease_expires_at: null,
+              next_attempt_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+              last_error_code: "fora_da_janela_horaria",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", delivery.id)
+            .eq("org_id", delivery.org_id)
+            .eq("worker_id", workerId)
+            .eq("status", "processing");
+          summary.deferred++;
+          continue;
+        }
+      } catch {
+        /* timezone inválido não bloqueia */
+      }
     }
 
     // Timer configurável de cadência da campanha (autonomia do cliente)
@@ -292,6 +332,63 @@ Deno.serve(async (req) => {
       continue;
     }
     const { escolha } = selecao;
+
+    // Proteção estrita: se a campanha restringiu chips permitidos (ex: isolar 4998 e proteger 4716),
+    // NUNCA permitir que o rodízio caia para um chip fora da allowlist!
+    if (allowedIds.length > 0 && escolha.chipId && !allowedIds.includes(escolha.chipId)) {
+      await admin
+        .from("wa_envios")
+        .update({
+          status: "queued",
+          worker_id: null,
+          reserved_at: null,
+          lease_expires_at: null,
+          next_attempt_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          last_error_code: "chip_fora_da_lista_permitida",
+          last_error: "Nenhum chip permitido nesta campanha está saudável no momento.",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", delivery.id)
+        .eq("org_id", delivery.org_id)
+        .eq("worker_id", workerId)
+        .eq("status", "processing");
+      summary.deferred++;
+      continue;
+    }
+
+    // Teto diário configurável por chip na campanha (daily_limit_per_chip)
+    const campaignChipLimit = Number(campaign?.daily_limit_per_chip ?? 0);
+    if (escolha.chipId && campaignChipLimit > 0) {
+      const startOfDay = new Date();
+      startOfDay.setUTCHours(0, 0, 0, 0);
+      const { count: sentToday } = await admin
+        .from("wa_envios")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", delivery.org_id)
+        .eq("instancia_id", escolha.chipId)
+        .in("status", ["accepted", "sent", "delivered", "read"])
+        .gte("enviado_em", startOfDay.toISOString());
+      if ((sentToday ?? 0) >= campaignChipLimit) {
+        await admin
+          .from("wa_envios")
+          .update({
+            status: "queued",
+            worker_id: null,
+            reserved_at: null,
+            lease_expires_at: null,
+            next_attempt_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+            last_error_code: "daily_limit_campaign",
+            last_error: `Teto diário configurado (${campaignChipLimit}/dia) atingido neste chip.`,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", delivery.id)
+          .eq("org_id", delivery.org_id)
+          .eq("worker_id", workerId)
+          .eq("status", "processing");
+        summary.deferred++;
+        continue;
+      }
+    }
 
     if (escolha.chipId === null) {
       const bloqueios = Object.values(escolha.bloqueios);

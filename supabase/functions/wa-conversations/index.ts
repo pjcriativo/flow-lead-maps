@@ -22,7 +22,7 @@ const MUTATIONS = new Set([
 ]);
 const READ_ACTIONS = new Set(["snapshot", "contact_avatars"]);
 const CONVERSATION_FIELDS =
-  "id,org_id,instancia_id,remote_contact_id,normalized_phone,contact_name,contact_avatar_url,contact_avatar_id,contact_avatar_checked_at,lead_id,assigned_to,status,priority,origin,last_message_at,last_message_preview,last_message_type,last_message_direction,last_inbound_at,last_outbound_at,first_response_at,unread_count,version,created_at,updated_at";
+  "id,org_id,instancia_id,remote_contact_id,normalized_phone,contact_name,contact_avatar_url,contact_avatar_id,contact_avatar_checked_at,lead_id,assigned_to,status,priority,origin,last_message_at,last_message_preview,last_message_type,last_message_direction,last_inbound_at,last_outbound_at,first_response_at,unread_count,version,created_at,updated_at,ai_enabled,ai_paused,ai_turns_count,campanha_id";
 
 async function handleRequest(req: Request): Promise<Response> {
   const json = (body: unknown, status = 200) => jsonResponse(body, status, req);

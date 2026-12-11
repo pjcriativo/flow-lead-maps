@@ -55,6 +55,7 @@ async function generateSdrReply(
 ): Promise<SdrResult> {
   const anthropicKey = await resolverChave(admin, "ANTHROPIC_API_KEY");
   const openaiKey = await resolverChave(admin, "OPENAI_API_KEY");
+  const geminiKey = await resolverChave(admin, "GEMINI_API_KEY");
 
   const instruction = `${params.systemPrompt}
 
@@ -129,6 +130,32 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
     }
   }
 
+  if (geminiKey) {
+    try {
+      const promptText = `${instruction}\n\nHistórico:\n${params.history
+        .map((m) => `${m.role === "user" ? "Lead" : "SDR"}: ${m.content}`)
+        .join("\n")}`;
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: promptText }] }],
+          }),
+        },
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        const parsed = parseJsonFromLlm(text);
+        if (parsed) return parsed;
+      }
+    } catch {
+      /* fallback below */
+    }
+  }
+
   return {
     reply:
       "Perfeito! Obrigado pelo retorno. Já direcionei seu contato para um especialista do nosso time comercial dar sequência por aqui ou por ligação. Qual o melhor horário para falarmos?",
@@ -143,14 +170,36 @@ Deno.serve(
     if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
     if (req.method !== "POST") return json({ error: "Método não permitido" }, 405, req);
 
-    const workerSecret = Deno.env.get("WA_WORKER_SECRET") ?? Deno.env.get("CRON_SECRET") ?? "";
-    const headerSecret = req.headers.get("x-wa-worker-secret") ?? req.headers.get("x-cron-secret") ?? "";
+    const validSecrets = [
+      Deno.env.get("WA_WORKER_SECRET") ?? "",
+      Deno.env.get("WA_WEBHOOK_SECRET") ?? "",
+      Deno.env.get("CRON_SECRET") ?? "",
+    ].filter(Boolean);
+    const headerSecret =
+      req.headers.get("x-wa-worker-secret") ?? req.headers.get("x-cron-secret") ?? "";
     const authHeader = req.headers.get("Authorization") ?? "";
     const serviceRole = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
+    let isGatewayVerifiedServiceRole = false;
+    if (authHeader.startsWith("Bearer ")) {
+      const token = authHeader.slice(7).trim();
+      const parts = token.split(".");
+      if (parts.length === 3) {
+        try {
+          const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+          const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+          const payload = JSON.parse(atob(padded));
+          if (payload?.role === "service_role") isGatewayVerifiedServiceRole = true;
+        } catch {
+          /* invalid jwt format */
+        }
+      }
+    }
+
     const authorizedInternal =
-      (workerSecret && headerSecret === workerSecret) ||
-      (serviceRole && authHeader === `Bearer ${serviceRole}`);
+      (headerSecret.length > 0 && validSecrets.includes(headerSecret)) ||
+      (serviceRole.length > 0 && authHeader === `Bearer ${serviceRole}`) ||
+      isGatewayVerifiedServiceRole;
 
     if (!authorizedInternal) {
       return json({ error: "Não autorizado." }, 401, req);

@@ -238,7 +238,13 @@ Deno.serve(async (req) => {
         p_timezone: timezone(body.timezone),
       });
       if (error) throw error;
-      const created = Array.isArray(data) ? data[0] : data;
+      const created = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+      const createdId =
+        typeof created?.campaign_id === "string"
+          ? created.campaign_id
+          : typeof created?.id === "string"
+            ? created.id
+            : null;
       const aiAutoReply = body.ai_auto_reply === true;
       const aiPrompt = text(body.ai_prompt);
       const aiMaxTurns =
@@ -266,8 +272,8 @@ Deno.serve(async (req) => {
       const sendWindowStart = text(body.send_window_start);
       const sendWindowEnd = text(body.send_window_end);
 
-      if (created?.id) {
-        await admin
+      if (createdId) {
+        const { error: patchError } = await admin
           .from("campanhas")
           .update({
             ai_auto_reply: aiAutoReply,
@@ -283,10 +289,15 @@ Deno.serve(async (req) => {
             ...(sendWindowStart ? { send_window_start: sendWindowStart } : {}),
             ...(sendWindowEnd ? { send_window_end: sendWindowEnd } : {}),
           })
-          .eq("id", created.id)
+          .eq("id", createdId)
           .eq("org_id", context.orgId);
+        if (patchError) throw patchError;
       }
-      return json({ ok: true, campaign: created }, 201, req);
+      return json(
+        { ok: true, campaign: { ...(created ?? {}), id: createdId, campaign_id: createdId } },
+        201,
+        req,
+      );
     }
 
     const campaignId = text(body.campaign_id);

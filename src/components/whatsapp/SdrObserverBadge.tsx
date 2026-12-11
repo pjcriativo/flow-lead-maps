@@ -1,0 +1,116 @@
+import { useEffect, useState } from "react";
+import { Bot, Hand, Play } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { getActiveOrganizationContext } from "@/lib/active-organization";
+
+interface SdrObserverBadgeProps {
+  conversaId: string;
+}
+
+export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
+  const [state, setState] = useState<{
+    aiEnabled: boolean;
+    aiPaused: boolean;
+    turns: number;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await supabase
+          .from("wa_conversas")
+          .select("ai_enabled,ai_paused,ai_turns_count")
+          .eq("id", conversaId)
+          .maybeSingle();
+        if (!active || !data) {
+          if (active) setState(null);
+          return;
+        }
+        const row = data as unknown as {
+          ai_enabled?: boolean | null;
+          ai_paused?: boolean | null;
+          ai_turns_count?: number | null;
+        };
+        if (!row.ai_enabled) {
+          setState(null);
+          return;
+        }
+        setState({
+          aiEnabled: true,
+          aiPaused: Boolean(row.ai_paused),
+          turns: Number(row.ai_turns_count ?? 0),
+        });
+      } catch {
+        if (active) setState(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [conversaId]);
+
+  if (!state?.aiEnabled) return null;
+
+  const togglePause = async () => {
+    setBusy(true);
+    try {
+      const org = await getActiveOrganizationContext();
+      const nextPaused = !state.aiPaused;
+      const { data: ok, error } = await supabase.rpc(
+        "wa_set_conversation_ai_paused" as never,
+        {
+          p_org: org.orgId,
+          p_conversa_id: conversaId,
+          p_paused: nextPaused,
+        } as never,
+      );
+      if (error || !ok) throw error ?? new Error("Não foi possível atualizar o SDR nesta conversa.");
+      setState((prev) => (prev ? { ...prev, aiPaused: nextPaused } : null));
+      toast.success(
+        nextPaused
+          ? "Você assumiu a conversa — SDR Autônomo pausado."
+          : "SDR Autônomo retomado nesta conversa (modo observador).",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao alternar SDR.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <span
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+          state.aiPaused
+            ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+            : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+        }`}
+      >
+        <Bot className="h-3 w-3" />
+        {state.aiPaused
+          ? "SDR Pausado (Humano assumiu)"
+          : `SDR Autônomo ativo · Modo Observador (${state.turns} turnos)`}
+      </span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={togglePause}
+        className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-200 transition hover:border-orange-500/60 hover:text-white disabled:opacity-50"
+      >
+        {state.aiPaused ? (
+          <>
+            <Play className="h-2.5 w-2.5 text-emerald-400" /> Retomar SDR
+          </>
+        ) : (
+          <>
+            <Hand className="h-2.5 w-2.5 text-orange-400" /> Assumir Conversa
+          </>
+        )}
+      </button>
+    </div>
+  );
+}

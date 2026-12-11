@@ -239,7 +239,10 @@ async function handleWebhook(req: Request): Promise<Response> {
     if (convAi?.ai_enabled && !convAi?.ai_paused) {
       const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
       const workerSecret =
-        Deno.env.get("WA_WORKER_SECRET") ?? Deno.env.get("CRON_SECRET") ?? "";
+        Deno.env.get("WA_WORKER_SECRET") ??
+        Deno.env.get("WA_WEBHOOK_SECRET") ??
+        Deno.env.get("CRON_SECRET") ??
+        "";
       const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
       if (supabaseUrl && (workerSecret || serviceKey)) {
         const triggerPromise = fetch(`${supabaseUrl}/functions/v1/wa-ai-sdr`, {

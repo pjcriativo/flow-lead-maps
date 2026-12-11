@@ -83,7 +83,7 @@ export function SdrAutonomoConfigModal({
             .from("wa_instancias")
             .select("id,nome,numero,status,is_notification_chip")
             .eq("org_id", org.orgId)
-            .not("numero", "is", null)
+            .is("deleted_at", null)
             .order("atualizado_em", { ascending: false })
             .limit(20),
           supabase
@@ -156,15 +156,18 @@ export function SdrAutonomoConfigModal({
     try {
       const org = await getActiveOrganizationContext();
       const digits = seller.whatsapp_notificacao.replace(/\D/g, "");
-      const { error } = await supabase
-        .from("memberships")
-        .update({
-          whatsapp_notificacao: digits || null,
-          receber_alertas_wa: seller.receber_alertas_wa,
-        } as never)
-        .eq("org_id", org.orgId)
-        .eq("user_id", seller.user_id);
-      if (error) throw error;
+      const { data: saved, error } = await supabase.rpc(
+        "wa_update_seller_notification" as never,
+        {
+          p_org: org.orgId,
+          p_user_id: seller.user_id,
+          p_whatsapp: digits || null,
+          p_enabled: seller.receber_alertas_wa,
+        } as never,
+      );
+      if (error || !saved) {
+        throw error ?? new Error("Não foi possível atualizar o WhatsApp deste vendedor.");
+      }
       toast.success(`WhatsApp de ${seller.nome} salvo.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar vendedor.");

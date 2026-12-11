@@ -218,6 +218,13 @@ export function CampanhasPremiumView({
 
   // Abertura da revisão da campanha
   const handleOpenCampanha = (camp: CampanhaPremiumItem) => {
+    if (camp.channel === "whatsapp") {
+      setSelectedCampanha(camp);
+      toast.info(
+        `Campanha WhatsApp "${camp.name}" selecionada. Para gerenciar filas e chips, acesse Gestão → WhatsApp → Campanhas.`,
+      );
+      return;
+    }
     // Procura na lista de campanhas reais do Supabase
     const realCamp = campanhasReais.find((c) => c.id === camp.id);
     if (!realCamp) {

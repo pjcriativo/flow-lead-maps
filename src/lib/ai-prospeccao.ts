@@ -121,8 +121,8 @@ export async function launchAiWhatsAppCampaign(
     send_window_end: input.sendWindowEnd,
   });
 
-  const campaign = created.campaign as { id?: string } | undefined;
-  const campaignId = campaign?.id;
+  const campaign = created.campaign as { id?: string; campaign_id?: string } | undefined;
+  const campaignId = campaign?.campaign_id ?? campaign?.id;
   if (!campaignId) {
     throw new Error("Campanha criada sem identificador retornado.");
   }

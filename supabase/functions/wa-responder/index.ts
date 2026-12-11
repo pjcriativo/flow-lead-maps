@@ -283,6 +283,16 @@ async function handleRequest(req: Request): Promise<Response> {
       { error: "O envio ocorreu, mas a confirmação ainda está pendente." },
     );
   }
+  // Quando o vendedor humano envia uma mensagem manual, pausa automaticamente o SDR Autônomo
+  // (Modo Observador -> Assumir Conversa).
+  if (finalStatus === "sent") {
+    await admin
+      .from("wa_conversas")
+      .update({ ai_paused: true, updated_at: new Date().toISOString() })
+      .eq("id", conversation.id)
+      .eq("org_id", context.orgId)
+      .eq("ai_enabled", true);
+  }
   return resultado(
     { id: reservation.message_id, status: finalStatus, externo_id: providerMessageId },
     finalStatus === "sent"

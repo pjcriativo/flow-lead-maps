@@ -47,6 +47,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { SdrObserverBadge } from "./SdrObserverBadge";
 import {
   formatarNumeroWhatsapp,
   descreverChipAtendimento,
@@ -1606,6 +1607,7 @@ export function WaConversas() {
                     </div>
                     <div className="text-xs text-home-muted">{contatoAtivo.numero}</div>
                     <ChipAtendimentoCabecalho chip={contatoAtivo.chip} />
+                    <SdrObserverBadge conversaId={contatoAtivo.id} />
                   </div>
                 </div>
 
