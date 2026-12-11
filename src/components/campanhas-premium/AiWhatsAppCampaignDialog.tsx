@@ -175,7 +175,9 @@ export function AiWhatsAppCampaignDialog({
               <Bot className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold">Prospecção Automática com IA (WhatsApp)</h2>
+              <h2 className="text-lg font-semibold text-white">
+                Prospecção Automática com IA (WhatsApp)
+              </h2>
               <p className="text-xs text-slate-400">
                 A IA busca os leads, dispara pelo rodízio de chips, responde e move interessados direto para o Kanban.
               </p>
