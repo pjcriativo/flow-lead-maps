@@ -88,25 +88,43 @@ export function SdrAutonomoConfigModal({
             .limit(20),
           supabase
             .from("memberships")
-            .select("user_id,papel,whatsapp_notificacao,receber_alertas_wa,profiles(full_name,email)")
+            .select("user_id,papel,whatsapp_notificacao,receber_alertas_wa")
             .eq("org_id", org.orgId)
             .limit(30),
         ]);
         if (!active) return;
         setChips((chipRows ?? []) as unknown as ChipRow[]);
-        const mappedSellers: SellerRow[] = ((memberRows ?? []) as unknown as Array<{
+        const members = (memberRows ?? []) as unknown as Array<{
           user_id: string;
           papel: string;
           whatsapp_notificacao?: string | null;
           receber_alertas_wa?: boolean | null;
-          profiles?: { full_name?: string | null; email?: string | null } | null;
-        }>).map((m) => ({
-          user_id: m.user_id,
-          papel: m.papel,
-          whatsapp_notificacao: m.whatsapp_notificacao ?? "",
-          receber_alertas_wa: m.receber_alertas_wa !== false,
-          nome: m.profiles?.full_name || m.profiles?.email || "Membro",
-        }));
+        }>;
+        const userIds = members.map((m) => m.user_id);
+        const profileMap = new Map<string, { full_name?: string | null; email?: string | null }>();
+        if (userIds.length > 0) {
+          const { data: profRows } = await supabase
+            .from("profiles")
+            .select("id,full_name,email")
+            .in("id", userIds);
+          for (const p of (profRows ?? []) as Array<{
+            id: string;
+            full_name?: string | null;
+            email?: string | null;
+          }>) {
+            profileMap.set(p.id, p);
+          }
+        }
+        const mappedSellers: SellerRow[] = members.map((m) => {
+          const prof = profileMap.get(m.user_id);
+          return {
+            user_id: m.user_id,
+            papel: m.papel,
+            whatsapp_notificacao: m.whatsapp_notificacao ?? "",
+            receber_alertas_wa: m.receber_alertas_wa !== false,
+            nome: prof?.full_name || prof?.email || "Vendedor",
+          };
+        });
         setSellers(mappedSellers);
       } catch {
         /* ignore */
