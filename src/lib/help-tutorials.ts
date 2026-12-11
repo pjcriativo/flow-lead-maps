@@ -118,13 +118,62 @@ export const HELP_TUTORIALS = {
     ],
   },
   campanhas_central: {
-    titulo: "Campanhas (E-mail & Produção)",
+    titulo: "Campanhas (WhatsApp & E-mail)",
     comoFunciona:
-      "Orquestra campanhas de e-mail com geração de site/proposta sob demanda e acompanhamento de entregas.",
+      "Central unificada para gerenciar campanhas de WhatsApp (com SDR Autônomo e rodízio de chips) e campanhas de E-mail.",
     comoConfigurar: [
-      "Clique em 'Nova campanha' e selecione uma lista de leads.",
-      "No Estúdio de Campanhas, personalize o template e a assinatura antes de aprovar.",
-      "Use 'Gestão e Produção' para revisar prévias e liberar o envio com segurança.",
+      "Use as abas 'Todas', 'WhatsApp' e 'E-mail' para filtrar por canal.",
+      "Clique em 'Prospecção Automática IA (WhatsApp)' para prospectar no Maps ou disparar para uma lista com SDR Autônomo.",
+      "Para e-mail, clique em 'Nova campanha' para abrir o Estúdio de Campanhas.",
+    ],
+  },
+  sdr_autonomo: {
+    titulo: "Ative o SDR Autônomo",
+    comoFunciona:
+      "O SDR Autônomo faz a prospecção, envia a abordagem inicial pelo rodízio de chips, responde o lead e conduz toda a qualificação automaticamente.",
+    comoConfigurar: [
+      "Ative o botão 'Ativar' e clique em 'Configurar SDR & Timer' para definir tom de voz, oferta e roteiro.",
+      "Quando o lead responder, ele entra automaticamente em 'Qualificação' no Kanban.",
+      "O vendedor recebe um aviso no WhatsApp e acompanha em modo observador — entrando só se quiser assumir.",
+    ],
+  },
+  sdr_roteiro: {
+    titulo: "Roteiro de Qualificação & Objeções",
+    comoFunciona:
+      "Define as perguntas-chave que o SDR Autônomo deve fazer e como responder dúvidas ou objeções antes de encaminhar para proposta.",
+    comoConfigurar: [
+      "Descreva sua oferta em 1 ou 2 frases claras.",
+      "Liste de 2 a 3 perguntas de qualificação (ex: decisor, urgência, porte).",
+      "Informe como o SDR deve contornar objeções comuns (preço, prazo, concorrência).",
+    ],
+  },
+  timer_rodizio: {
+    titulo: "Timer & Cadência do Rodízio de Chips",
+    comoFunciona:
+      "Controla o intervalo de tempo entre cada disparo no WhatsApp e o teto diário por chip. Você tem autonomia total para escolher o ritmo.",
+    comoConfigurar: [
+      "Recomendação anti-bloqueio: 3 a 5 minutos entre envios e até 40 envios/dia por chip.",
+      "Você pode selecionar um preset rápido (30s, 1m, 3m, 5m, 10m) ou digitar o intervalo desejado.",
+      "Ritmos mais agressivos exibem um alerta educativo, mas ficam liberados sob sua decisão.",
+    ],
+  },
+  chips_selecao: {
+    titulo: "Seleção de Chips & Contingência",
+    comoFunciona:
+      "Permite escolher exatamente quais chips conectados entram no rodízio desta campanha, protegendo números comerciais sensíveis.",
+    comoConfigurar: [
+      "Deixe todos selecionados para rodízio completo ou marque apenas o chip de teste/prospecção.",
+      "Se algum chip cair ou atingir o teto diário, o motor redireciona automaticamente para outro chip saudável selecionado.",
+    ],
+  },
+  notificacao_vendedores: {
+    titulo: "Notificação WhatsApp para Vendedores",
+    comoFunciona:
+      "Assim que o lead responde, o WhatsApp Oficial da Empresa envia um alerta no WhatsApp do vendedor responsável sem interromper o SDR Autônomo.",
+    comoConfigurar: [
+      "Cadastre o WhatsApp de cada vendedor em 'Vendedores & Alertas' (suporta rodízio automático entre vários vendedores).",
+      "Escolha 'Rodízio automático (Round-Robin)' ou um vendedor fixo para a campanha.",
+      "O vendedor acompanha a conversa em modo observador e assume manualmente apenas se desejar.",
     ],
   },
   financeiro_central: {

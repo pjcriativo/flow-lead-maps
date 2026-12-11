@@ -1,5 +1,15 @@
 import { supabase } from "@/integrations/supabase/client";
 
+export interface SdrAutonomoConfig {
+  sdr_name: string;
+  company_offer: string;
+  tone: "consultivo" | "direto" | "amigavel" | "executivo";
+  qualification_questions: string;
+  objections: string;
+  notify_mode: "round_robin" | "specific";
+  notify_seller_id?: string | null;
+}
+
 export interface LaunchAiCampaignInput {
   orgId: string;
   listId: string;
@@ -8,6 +18,12 @@ export interface LaunchAiCampaignInput {
   initialMessage: string;
   aiPrompt: string;
   aiMaxTurns?: number;
+  dispatchIntervalSeconds?: number;
+  dailyLimitPerChip?: number;
+  allowedInstanceIds?: string[];
+  sdrConfig?: Partial<SdrAutonomoConfig>;
+  sendWindowStart?: string;
+  sendWindowEnd?: string;
   grantOptIn?: boolean;
   consentSource?: string;
 }
@@ -21,8 +37,20 @@ export interface LaunchAiCampaignResult {
 export const DEFAULT_AI_INITIAL_MESSAGE =
   "Olá! Vi a {{empresa}} em {{cidade}} e queria mostrar como podemos ajudar a gerar mais clientes e agendamentos no seu negócio. Posso te explicar rapidamente?";
 
+export const DEFAULT_SDR_CONFIG: SdrAutonomoConfig = {
+  sdr_name: "Ana (SDR)",
+  company_offer: "Captação e qualificação automática de clientes B2B com IA",
+  tone: "consultivo",
+  qualification_questions:
+    "1) Hoje vocês já investem em captação de novos clientes? 2) Quem decide sobre novos projetos comerciais?",
+  objections:
+    "Se perguntar preço, explicar que depende da demanda e sugerir uma demonstração rápida de 10 minutos.",
+  notify_mode: "round_robin",
+  notify_seller_id: null,
+};
+
 export const DEFAULT_AI_SDR_PROMPT =
-  "Você é um SDR consultivo da empresa. Cumprimente de forma cordial, entenda a necessidade do cliente em até 2 perguntas curtas e encaminhe para reunião/proposta com o vendedor no CRM.";
+  "Você é um SDR Autônomo consultivo. Conduza toda a qualificação e negociação inicial de forma cordial e objetiva, respondendo dúvidas e avançando o lead para proposta ou reunião.";
 
 async function invokeCampaignControl(
   orgId: string,
@@ -80,8 +108,17 @@ export async function launchAiWhatsAppCampaign(
     campaign_type: "prospeccao",
     ai_auto_reply: true,
     ai_prompt: input.aiPrompt,
-    ai_max_turns: input.aiMaxTurns ?? 6,
-    ai_target_stage: "responded",
+    ai_max_turns: input.aiMaxTurns ?? 8,
+    ai_target_stage: "enriched",
+    dispatch_interval_seconds: input.dispatchIntervalSeconds ?? 180,
+    daily_limit_per_chip: input.dailyLimitPerChip ?? 40,
+    allowed_instance_ids:
+      input.allowedInstanceIds && input.allowedInstanceIds.length > 0
+        ? input.allowedInstanceIds
+        : undefined,
+    sdr_config: input.sdrConfig,
+    send_window_start: input.sendWindowStart,
+    send_window_end: input.sendWindowEnd,
   });
 
   const campaign = created.campaign as { id?: string } | undefined;

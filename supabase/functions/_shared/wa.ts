@@ -900,6 +900,35 @@ async function iniciarPareamentoInstancia(token: string): Promise<void> {
 }
 
 /**
+ * Tenta reconectar uma instância JÁ pareada sem exigir novo QR Code:
+ * chama POST /instance/connect (regravando webhook + eventos) e aguarda até maxWaitMs
+ * para verificar se a sessão salva na Evolution GO voltou a ficar loggedIn.
+ */
+export async function tentarReconexaoSilenciosa(
+  token: string,
+  maxWaitMs = 9_000,
+): Promise<{ reconnected: boolean; observation: WaProviderObservation }> {
+  let observation = await observarStatusInstancia(token, 4_000);
+  if (observation.ok && observation.loggedIn) {
+    return { reconnected: true, observation };
+  }
+  try {
+    await iniciarPareamentoInstancia(token);
+  } catch {
+    return { reconnected: false, observation };
+  }
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    await dormir(1_500);
+    observation = await observarStatusInstancia(token, 4_000);
+    if (observation.ok && observation.loggedIn) {
+      return { reconnected: true, observation };
+    }
+  }
+  return { reconnected: false, observation };
+}
+
+/**
  * QR da instância DA ORG (GET /instance/qr com o token dela), só depois de a sessão estar
  * Connected (ver prepararSessaoPareamento). O servidor guarda o QR no banco ao receber o evento
  * do WhatsApp; enquanto não chega, responde 400 "no QR code available" — é transitório até o

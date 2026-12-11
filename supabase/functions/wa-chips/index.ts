@@ -24,6 +24,7 @@ import {
   qrInstancia,
   observarStatusInstancia,
   obterOuCriarInstanciaParaPareamento,
+  tentarReconexaoSilenciosa,
   verificarEvolutionGo,
   waBase,
   EvolutionGoPairingError,
@@ -283,6 +284,14 @@ async function handleRequest(req: Request): Promise<Response> {
       ));
     } catch (error) {
       if (error instanceof EvolutionGoPairingError) {
+        if (error.code === "already_logged_in") {
+          await checarSaudeChip(admin, context.orgId, instance.id);
+          return json({
+            status: "conectado",
+            instancia_id: instance.id,
+            already_connected: true,
+          });
+        }
         const providerLogs = await logsPareamentoEvolution(instance.nome).catch(() => []);
         console.error("wa QR pairing failed", error.code, error.message, providerLogs);
         const databaseOverloaded = evolutionSemConexoesDeBanco(providerLogs);
@@ -312,8 +321,8 @@ async function handleRequest(req: Request): Promise<Response> {
   if (action === "reconectar") {
     const instance = await instanciaDaOrgComToken(admin, context.orgId, instanceId);
     if (!instance) return json({ error: "Chip não encontrado." }, 404);
-    const observation = await observarStatusInstancia(instance.token);
-    if (observation.ok && observation.loggedIn) {
+    const { reconnected, observation } = await tentarReconexaoSilenciosa(instance.token, 9_000);
+    if (reconnected) {
       await checarSaudeChip(admin, context.orgId, instance.id);
       return json({ status: "conectado", instancia_id: instance.id, requires_pairing: false });
     }

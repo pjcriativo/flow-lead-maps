@@ -26,6 +26,7 @@ import { CriarCampanhaModal } from "./CriarCampanhaModal";
 import { SelecionarCampanhaModal } from "./SelecionarCampanhaModal";
 import { CampanhaConfiguracaoWizard } from "./CampanhaConfiguracaoWizard";
 import { AiWhatsAppCampaignDialog } from "./AiWhatsAppCampaignDialog";
+import { HelpTip } from "@/components/ui/help-tip";
 
 export type CampanhasSubView = "central" | "estudio" | "gestao" | "resultados" | "templates";
 
@@ -554,13 +555,16 @@ export function CampanhasPremiumView({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setIsAiModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500"
-              >
-                <Bot className="h-3.5 w-3.5" /> Prospecção Automática IA (WhatsApp)
-              </button>
+              <div className="flex items-center gap-2">
+                <HelpTip id="sdr_autonomo" align="end" />
+                <button
+                  type="button"
+                  onClick={() => setIsAiModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500"
+                >
+                  <Bot className="h-3.5 w-3.5" /> Ative o SDR Autônomo (WhatsApp)
+                </button>
+              </div>
             </div>
 
             <CampanhasTable

@@ -185,7 +185,7 @@ Deno.serve(
     const { data: campanha } = conversa.campanha_id
       ? await admin
           .from("campanhas")
-          .select("id,nome,ai_auto_reply,ai_prompt,ai_max_turns,ai_target_stage")
+          .select("id,nome,ai_auto_reply,ai_prompt,ai_max_turns,ai_target_stage,sdr_config")
           .eq("id", conversa.campanha_id)
           .eq("org_id", orgId)
           .maybeSingle()
@@ -237,8 +237,9 @@ Deno.serve(
       return json({ ok: true, action: "opt_out" }, 200, req);
     }
 
-    // 2) Move imediatamente o lead no Kanban assim que responde
-    const initialReplyStage = campanha?.ai_target_stage || "responded";
+    // 2) Move imediatamente o lead para Qualificação (enriched) assim que responde
+    const initialReplyStage = campanha?.ai_target_stage || "enriched";
+    const isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
     if (lead?.id && (lead.status === "new" || lead.status === "contacted")) {
       await admin.rpc("wa_ai_move_lead_kanban", {
         p_org: orgId,
@@ -249,6 +250,56 @@ Deno.serve(
           ? `Lead respondeu no WhatsApp: "${sanitizeSnippet(inboundText)}"`
           : "Lead respondeu no WhatsApp",
       });
+    }
+
+    // 2.1) Notifica o vendedor atribuído (round-robin ou fixo) no WhatsApp dele via Chip da Empresa
+    //      O vendedor acompanha em MODO OBSERVADOR sem interromper o SDR Autônomo.
+    if (lead?.id && isFirstLeadReply) {
+      try {
+        const sdrCfg = (campanha?.sdr_config ?? {}) as Record<string, unknown>;
+        const preferredSeller =
+          typeof sdrCfg.notify_seller_id === "string" && sdrCfg.notify_seller_id
+            ? sdrCfg.notify_seller_id
+            : null;
+        const { data: sellerRows } = await admin.rpc("wa_assign_next_seller", {
+          p_org: orgId,
+          p_lead_id: lead.id,
+          p_preferred_user_id: preferredSeller,
+        });
+        const seller = Array.isArray(sellerRows) ? sellerRows[0] : sellerRows;
+        const sellerPhone = String(seller?.whatsapp_notificacao ?? "").replace(/\D/g, "");
+        if (sellerPhone.length >= 10) {
+          const { data: notifChip } = await admin
+            .from("wa_instancias")
+            .select("id")
+            .eq("org_id", orgId)
+            .eq("is_notification_chip", true)
+            .eq("status", "conectado")
+            .limit(1)
+            .maybeSingle();
+
+          const senderChipId = notifChip?.id ?? conversa.instancia_id;
+          const senderResolved = senderChipId
+            ? await instanciaDaOrgComToken(admin, orgId, senderChipId)
+            : null;
+
+          if (senderResolved?.token) {
+            const alertText = [
+              "🔔 *Lead respondeu no WhatsApp!*",
+              `• *Empresa:* ${lead.business_name ?? conversa.contact_name ?? "Lead"}`,
+              `• *WhatsApp:* ${conversa.normalized_phone}`,
+              inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
+              "• *Kanban:* Movido para *Qualificação*",
+              "🤖 O *SDR Autônomo* continua conduzindo a negociação. Acompanhe no painel e assuma apenas se desejar intervir.",
+            ]
+              .filter(Boolean)
+              .join("\n");
+            await enviarTextoInstancia(senderResolved.token, sellerPhone, alertText);
+          }
+        }
+      } catch (notifyErr) {
+        console.error("wa-ai-sdr seller notification warning", notifyErr);
+      }
     }
 
     const maxTurns = Number(campanha?.ai_max_turns ?? 6) || 6;
@@ -283,10 +334,30 @@ Deno.serve(
         content: String(m.texto).trim(),
       }));
 
+    const sdrCfg = (campanha?.sdr_config ?? {}) as Record<string, unknown>;
+    const sdrParts = [
+      typeof sdrCfg.sdr_name === "string" && sdrCfg.sdr_name
+        ? `Seu nome é ${sdrCfg.sdr_name}.`
+        : null,
+      typeof sdrCfg.tone === "string" && sdrCfg.tone
+        ? `Tom de voz: ${sdrCfg.tone}.`
+        : null,
+      typeof sdrCfg.company_offer === "string" && sdrCfg.company_offer
+        ? `Oferta/Serviço: ${sdrCfg.company_offer}.`
+        : null,
+      typeof sdrCfg.qualification_questions === "string" && sdrCfg.qualification_questions
+        ? `Roteiro de qualificação: ${sdrCfg.qualification_questions}.`
+        : null,
+      typeof sdrCfg.objections === "string" && sdrCfg.objections
+        ? `Como contornar objeções: ${sdrCfg.objections}.`
+        : null,
+      conversa.ai_prompt || campanha?.ai_prompt || null,
+    ].filter(Boolean);
+
     const systemPrompt =
-      conversa.ai_prompt ||
-      campanha?.ai_prompt ||
-      "Você é um SDR comercial consultivo. Seu objetivo é qualificar o interesse do lead, responder dúvidas brevemente e encaminhá-lo para reunião ou proposta com o vendedor.";
+      sdrParts.length > 0
+        ? sdrParts.join("\n")
+        : "Você é um SDR Autônomo consultivo. Conduza toda a qualificação e negociação inicial de forma cordial e objetiva, respondendo dúvidas e avançando o lead para proposta ou reunião.";
 
     const leadContext = lead
       ? `Empresa: ${lead.business_name ?? conversa.contact_name ?? "Empresa"} | Contato: ${lead.owner_name ?? conversa.contact_name ?? "Não informado"} | Nicho: ${lead.category ?? "Não informado"} | Cidade: ${lead.city ?? ""}/${lead.state ?? ""}`
@@ -345,7 +416,8 @@ Deno.serve(
       .update({
         ai_turns_count: (conversa.ai_turns_count ?? 0) + 1,
         ai_last_reply_at: now,
-        ai_paused: Boolean(decision.handoff_human),
+        // Mantém o SDR Autônomo ativo (vendedor acompanha em modo observador e pausa manualmente se quiser intervir)
+        ai_paused: false,
         last_message_at: now,
         last_message_preview: sanitizeSnippet(decision.reply, 120),
         last_message_direction: "out",

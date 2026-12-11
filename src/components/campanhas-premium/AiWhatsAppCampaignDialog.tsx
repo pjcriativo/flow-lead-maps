@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Bot, Loader2, MapPin, MessageSquare, Sparkles, X } from "lucide-react";
+import { Bot, Loader2, MapPin, MessageSquare, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { getActiveOrganizationContext } from "@/lib/active-organization";
 import { streamSearchLeads } from "@/lib/leads-api";
@@ -9,8 +9,11 @@ import { resolveListName } from "@/lib/list-naming";
 import {
   DEFAULT_AI_INITIAL_MESSAGE,
   DEFAULT_AI_SDR_PROMPT,
+  DEFAULT_SDR_CONFIG,
   launchAiWhatsAppCampaign,
 } from "@/lib/ai-prospeccao";
+import { HelpTip } from "@/components/ui/help-tip";
+import { SdrAutonomoConfigModal, type SdrModalState } from "./SdrAutonomoConfigModal";
 
 interface LeadListOption {
   id: string;
@@ -37,8 +40,16 @@ export function AiWhatsAppCampaignDialog({
   const [uf, setUf] = useState("SP");
   const [limite, setLimite] = useState(30);
   const [campaignName, setCampaignName] = useState("");
-  const [initialMessage, setInitialMessage] = useState(DEFAULT_AI_INITIAL_MESSAGE);
-  const [aiPrompt, setAiPrompt] = useState(DEFAULT_AI_SDR_PROMPT);
+  const [sdrConfigOpen, setSdrConfigOpen] = useState(false);
+  const [sdrModalState, setSdrModalState] = useState<SdrModalState>({
+    initialMessage: DEFAULT_AI_INITIAL_MESSAGE,
+    sdrConfig: DEFAULT_SDR_CONFIG,
+    dispatchIntervalSeconds: 180,
+    dailyLimitPerChip: 40,
+    sendWindowStart: "08:30",
+    sendWindowEnd: "18:30",
+    allowedInstanceIds: [],
+  });
   const [submitting, setSubmitting] = useState(false);
   const [progressLabel, setProgressLabel] = useState("");
 
@@ -71,8 +82,8 @@ export function AiWhatsAppCampaignDialog({
   if (!open) return null;
 
   const handleLaunch = async () => {
-    if (!initialMessage.trim() || !aiPrompt.trim()) {
-      toast.error("Informe a mensagem inicial e o objetivo do Agente de IA.");
+    if (!sdrModalState.initialMessage.trim()) {
+      toast.error("Informe a mensagem inicial do SDR Autônomo.");
       return;
     }
     setSubmitting(true);
@@ -140,21 +151,27 @@ export function AiWhatsAppCampaignDialog({
         if (!resolvedName) resolvedName = `IA · ${chosen?.name ?? "Campanha WhatsApp"}`;
       }
 
-      setProgressLabel("Ativando rodízio de chips e Agente SDR...");
+      setProgressLabel("Ativando rodízio de chips e SDR Autônomo...");
       await launchAiWhatsAppCampaign({
         orgId: org.orgId,
         listId: targetListId,
         leadIds: targetLeadIds,
         campaignName: resolvedName,
-        initialMessage: initialMessage.trim(),
-        aiPrompt: aiPrompt.trim(),
+        initialMessage: sdrModalState.initialMessage.trim(),
+        aiPrompt: DEFAULT_AI_SDR_PROMPT,
+        dispatchIntervalSeconds: sdrModalState.dispatchIntervalSeconds,
+        dailyLimitPerChip: sdrModalState.dailyLimitPerChip,
+        allowedInstanceIds: sdrModalState.allowedInstanceIds,
+        sdrConfig: sdrModalState.sdrConfig,
+        sendWindowStart: sdrModalState.sendWindowStart,
+        sendWindowEnd: sdrModalState.sendWindowEnd,
         grantOptIn: true,
         consentSource:
           sourceMode === "google_maps" ? "prospeccao_ia_google_maps" : "prospeccao_ia_lista",
       });
 
       toast.success(
-        "Campanha WhatsApp com IA ativada! Disparos iniciados pelo rodízio de chips e respostas irão direto para o Kanban.",
+        "SDR Autônomo ativado! Disparos iniciados com o timer configurado, respostas irão para Qualificação e o vendedor será avisado no WhatsApp.",
       );
       onCreated();
       onClose();
@@ -175,11 +192,15 @@ export function AiWhatsAppCampaignDialog({
               <Bot className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-white">
-                Prospecção Automática com IA (WhatsApp)
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-semibold text-white">
+                  Ative o SDR Autônomo (WhatsApp)
+                </h2>
+                <HelpTip id="sdr_autonomo" />
+              </div>
               <p className="text-xs text-slate-400">
-                A IA busca os leads, dispara pelo rodízio de chips, responde e move interessados direto para o Kanban.
+                O SDR prospecta, dispara no timer configurado, conduz a qualificação, move para
+                Qualificação e avisa o vendedor no WhatsApp.
               </p>
             </div>
           </div>
@@ -289,30 +310,44 @@ export function AiWhatsAppCampaignDialog({
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">
-              Mensagem Inicial (use {"{{empresa}}"}, {"{{cidade}}"}, {"{{segmento}}"})
-            </label>
-            <textarea
-              rows={3}
-              value={initialMessage}
-              onChange={(e) => setInitialMessage(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">
-              Instrução do Agente IA (quando o lead responder no WhatsApp)
-            </label>
-            <textarea
-              rows={2}
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-            />
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-medium text-white">
+                <span>
+                  SDR: <strong className="text-emerald-300">{sdrModalState.sdrConfig.sdr_name}</strong>
+                </span>
+                <span className="text-slate-600">•</span>
+                <span>
+                  Timer:{" "}
+                  <strong className="text-orange-300">
+                    {sdrModalState.dispatchIntervalSeconds >= 60
+                      ? `${Math.round(sdrModalState.dispatchIntervalSeconds / 60)} min`
+                      : `${sdrModalState.dispatchIntervalSeconds}s`}
+                  </strong>
+                </span>
+                <HelpTip id="timer_rodizio" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setSdrConfigOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Configurar SDR, Timer &amp; Vendedores
+              </button>
+            </div>
+            <p className="text-xs text-slate-400 line-clamp-2">
+              Mensagem inicial: {sdrModalState.initialMessage}
+            </p>
           </div>
         </div>
+
+        <SdrAutonomoConfigModal
+          open={sdrConfigOpen}
+          value={sdrModalState}
+          onChange={setSdrModalState}
+          onClose={() => setSdrConfigOpen(false)}
+        />
 
         <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-800 pt-4">
           <span className="text-xs text-emerald-400">

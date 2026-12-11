@@ -245,8 +245,28 @@ Deno.serve(async (req) => {
         typeof body.ai_max_turns === "number" && body.ai_max_turns >= 1 && body.ai_max_turns <= 20
           ? Math.trunc(body.ai_max_turns)
           : 6;
-      const aiTargetStage = text(body.ai_target_stage) ?? "responded";
-      if (created?.id && (aiAutoReply || aiPrompt)) {
+      const aiTargetStage = text(body.ai_target_stage) ?? "enriched";
+      const dispatchInterval =
+        typeof body.dispatch_interval_seconds === "number" &&
+        body.dispatch_interval_seconds >= 1 &&
+        body.dispatch_interval_seconds <= 3600
+          ? Math.trunc(body.dispatch_interval_seconds)
+          : 180;
+      const dailyLimitPerChip =
+        typeof body.daily_limit_per_chip === "number" &&
+        body.daily_limit_per_chip >= 1 &&
+        body.daily_limit_per_chip <= 1000
+          ? Math.trunc(body.daily_limit_per_chip)
+          : 40;
+      const allowedInstanceIds = Array.isArray(body.allowed_instance_ids)
+        ? body.allowed_instance_ids.filter((v): v is string => typeof v === "string" && v.length > 10)
+        : null;
+      const sdrConfig =
+        body.sdr_config && typeof body.sdr_config === "object" ? body.sdr_config : null;
+      const sendWindowStart = text(body.send_window_start);
+      const sendWindowEnd = text(body.send_window_end);
+
+      if (created?.id) {
         await admin
           .from("campanhas")
           .update({
@@ -254,6 +274,14 @@ Deno.serve(async (req) => {
             ai_prompt: aiPrompt,
             ai_max_turns: aiMaxTurns,
             ai_target_stage: aiTargetStage,
+            dispatch_interval_seconds: dispatchInterval,
+            daily_limit_per_chip: dailyLimitPerChip,
+            ...(allowedInstanceIds && allowedInstanceIds.length > 0
+              ? { allowed_instance_ids: allowedInstanceIds }
+              : {}),
+            ...(sdrConfig ? { sdr_config: sdrConfig } : {}),
+            ...(sendWindowStart ? { send_window_start: sendWindowStart } : {}),
+            ...(sendWindowEnd ? { send_window_end: sendWindowEnd } : {}),
           })
           .eq("id", created.id)
           .eq("org_id", context.orgId);

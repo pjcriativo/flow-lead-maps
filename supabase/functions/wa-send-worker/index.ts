@@ -169,11 +169,14 @@ Deno.serve(async (req) => {
     deferred: 0,
     rotated: 0,
   };
+  const lastSentByCampaign = new Map<string, number>();
   for (const delivery of (data ?? []) as ReservedDelivery[]) {
     const [{ data: campaign }, { data: lead }, { data: instance }] = await Promise.all([
       admin
         .from("campanhas")
-        .select("id,status,approved_at,dispatch_enabled")
+        .select(
+          "id,status,approved_at,dispatch_enabled,dispatch_interval_seconds,allowed_instance_ids",
+        )
         .eq("id", delivery.campanha_id)
         .eq("org_id", delivery.org_id)
         .maybeSingle(),
@@ -228,10 +231,57 @@ Deno.serve(async (req) => {
       continue;
     }
 
+    // Timer configurável de cadência da campanha (autonomia do cliente)
+    const intervalSec = Number(campaign?.dispatch_interval_seconds ?? 0);
+    if (intervalSec > 1) {
+      let lastSentMs = lastSentByCampaign.get(delivery.campanha_id) ?? 0;
+      if (!lastSentMs) {
+        const { data: lastSent } = await admin
+          .from("wa_envios")
+          .select("enviado_em")
+          .eq("org_id", delivery.org_id)
+          .eq("campanha_id", delivery.campanha_id)
+          .not("enviado_em", "is", null)
+          .order("enviado_em", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (lastSent?.enviado_em) {
+          lastSentMs = new Date(lastSent.enviado_em).getTime();
+          lastSentByCampaign.set(delivery.campanha_id, lastSentMs);
+        }
+      }
+      const nextAllowedMs = lastSentMs + intervalSec * 1000;
+      if (lastSentMs > 0 && Date.now() < nextAllowedMs) {
+        await admin
+          .from("wa_envios")
+          .update({
+            status: "queued",
+            worker_id: null,
+            reserved_at: null,
+            lease_expires_at: null,
+            next_attempt_at: new Date(nextAllowedMs).toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", delivery.id)
+          .eq("org_id", delivery.org_id)
+          .eq("worker_id", workerId)
+          .eq("status", "processing");
+        summary.deferred++;
+        continue;
+      }
+    }
+
     // Rodízio: o chip é escolhido AGORA (contingência → chip original → chip menos usado).
+    const allowedIds = Array.isArray(campaign?.allowed_instance_ids)
+      ? (campaign.allowed_instance_ids as string[]).filter(Boolean)
+      : [];
+    const preferredChipId =
+      allowedIds.length > 0 && !allowedIds.includes(delivery.instancia_id)
+        ? allowedIds[0]
+        : delivery.instancia_id;
     let selecao: Awaited<ReturnType<typeof selecionarChipParaEnvio>>;
     try {
-      selecao = await selecionarChipParaEnvio(admin, delivery.org_id, delivery.instancia_id);
+      selecao = await selecionarChipParaEnvio(admin, delivery.org_id, preferredChipId);
     } catch {
       await admin.rpc("wa_defer_delivery_for_instance_health", {
         p_delivery: delivery.id,
@@ -451,6 +501,7 @@ Deno.serve(async (req) => {
         } catch (syncErr) {
           console.error("wa-send-worker post-send CRM/AI sync warning", syncErr);
         }
+        lastSentByCampaign.set(delivery.campanha_id, Date.now());
         summary.accepted++;
         continue;
       }
