@@ -216,6 +216,22 @@ export function CampanhasPremiumView({
     carregarDadosReais();
   }, [carregarDadosReais]);
 
+  const filteredCampanhasList =
+    channelFilter === "all"
+      ? campanhasList
+      : campanhasList.filter((c) => c.channel === channelFilter);
+
+  useEffect(() => {
+    if (
+      selectedCampanha &&
+      !filteredCampanhasList.some((c) => c.id === selectedCampanha.id)
+    ) {
+      setSelectedCampanha(filteredCampanhasList[0] ?? null);
+    } else if (!selectedCampanha && filteredCampanhasList.length > 0) {
+      setSelectedCampanha(filteredCampanhasList[0]);
+    }
+  }, [channelFilter, filteredCampanhasList, selectedCampanha]);
+
   // Abertura da revisão da campanha
   const handleOpenCampanha = (camp: CampanhaPremiumItem) => {
     if (camp.channel === "whatsapp") {
@@ -575,11 +591,7 @@ export function CampanhasPremiumView({
             </div>
 
             <CampanhasTable
-              campanhas={
-                channelFilter === "all"
-                  ? campanhasList
-                  : campanhasList.filter((c) => c.channel === channelFilter)
-              }
+              campanhas={filteredCampanhasList}
               selectedCampanhaId={selectedCampanha?.id ?? null}
               onSelectCampanha={setSelectedCampanha}
               onOpenCampanha={handleOpenCampanha}
