@@ -16,6 +16,7 @@ import {
 } from "@/lib/whatsapp-envio";
 
 const WHATSAPP_ADMIN_ROLES = new Set(["admin", "gerente", "super_admin"]);
+const WHATSAPP_EDGE_TIMEOUT_MS = 75_000;
 
 export class WhatsappEdgeRequestError extends Error {
   constructor(
@@ -83,11 +84,22 @@ async function invokeWhatsappEdge<T>(
       });
     }
   }
+  // Teto de espera: sem ele, uma Edge/Evolution travada deixava a tela girando para sempre.
+  // 75 s cobre o pior caso do pareamento (sessão + QR + uma recriação) com folga.
+  const timeoutSignal = AbortSignal.timeout(WHATSAPP_EDGE_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
   const { data, error } = await supabase.functions.invoke(functionName, {
     body,
-    signal,
+    signal: combinedSignal,
     headers: { Authorization: `Bearer ${session.access_token}` },
   });
+  if (error && timeoutSignal.aborted && !signal?.aborted) {
+    throw new WhatsappEdgeRequestError(
+      "O serviço do WhatsApp demorou demais para responder. Tente novamente em instantes.",
+      504,
+      { cause: error },
+    );
+  }
   if (error) {
     const status = edgeResponseStatus(error);
     const providerMessage = await edgeResponseMessage(error);
@@ -166,6 +178,19 @@ export type WaChip = {
 async function waChips<T>(body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const context = await activeWhatsappOrganization();
   return invokeWhatsappEdge<T>("wa-chips", { ...body, org_id: context.orgId }, signal);
+}
+
+/** Checa se o serviço de conexão (Evolution GO) está respondendo. Nunca lança: falha = fora. */
+export async function evolutionDisponivel(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const r = await waChips<{ evolution?: { ok?: boolean } }>(
+      { acao: "validar_integracao" },
+      signal,
+    );
+    return r.evolution?.ok === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Lista os chips (instâncias) da org. */

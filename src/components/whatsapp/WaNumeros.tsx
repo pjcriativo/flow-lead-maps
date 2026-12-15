@@ -63,6 +63,7 @@ import {
   criarChip,
   criarEQrChip,
   enviarTesteWhatsapp,
+  evolutionDisponivel,
   excluirChip,
   formatarNumeroWhatsapp,
   isWhatsappAuthorizationError,
@@ -157,6 +158,8 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
   const [gerandoQr, setGerandoQr] = useState(false);
   const [tempoExpiracaoQr, setTempoExpiracaoQr] = useState(QR_EXPIRATION_SECONDS);
   const [erroPareamento, setErroPareamento] = useState<string | null>(null);
+  // null = ainda checando; false = serviço de conexão fora do ar.
+  const [servicoConexaoOk, setServicoConexaoOk] = useState<boolean | null>(null);
 
   // Configuração do Chip no Assistente (Etapa 2)
   const [novoNome, setNovoNome] = useState("Chip Comercial");
@@ -214,6 +217,14 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
     },
     [onMudou, toast],
   );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void evolutionDisponivel(controller.signal).then((ok) => {
+      if (!controller.signal.aborted) setServicoConexaoOk(ok);
+    });
+    return () => controller.abort();
+  }, []);
 
   const gerarQrInstancia = useCallback(
     async (instanciaIdTarget?: string | null, requestedMethod: "qr" | "code" = metodoConexao) => {
@@ -829,6 +840,20 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           </div>
         </div>
       </div>
+
+      {servicoConexaoOk === false && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            O serviço de conexão do WhatsApp não está respondendo agora. Gerar QR Code e parear
+            números deve falhar até ele voltar. Os números já conectados não são afetados por
+            este aviso.
+          </span>
+        </div>
+      )}
 
       {/* GRID PRINCIPAL: TABELA DE NÚMEROS (ESQUERDA) + PAINEL DE CONEXÃO QR (DIREITA) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

@@ -88,6 +88,7 @@ export async function verificarEvolutionGo(): Promise<{
   try {
     const response = await fetch(`${waBase()}/instance/all`, {
       headers: { apikey: waGlobalKey() },
+      signal: AbortSignal.timeout(6_000),
     });
     const payload: unknown = await response.json().catch(() => null);
     const data =
@@ -1217,8 +1218,15 @@ export async function obterOuCriarEObterQr(
       );
     }
     if (!wasExisting) {
-      const evoId = await idNaEvolution(instance.nome).catch(() => null);
-      if (evoId) await excluirNaEvolution(evoId).catch(() => false);
+      const evoId = await idNaEvolution(instance.nome).catch((e) => {
+        console.error("wa rollback: não consegui localizar a instância na Evolution", instance.nome, e);
+        return null;
+      });
+      if (evoId) {
+        const apagada = await excluirNaEvolution(evoId).catch(() => false);
+        // Falha aqui deixa uma instância órfã no servidor: precisa aparecer nos logs.
+        if (!apagada) console.error("wa rollback: instância órfã na Evolution", instance.nome, evoId);
+      }
       await admin
         .from("wa_instancias")
         .update({ deleted_at: new Date().toISOString() })
