@@ -7,11 +7,13 @@ import {
 import {
   enviarTextoInstancia,
   inicializarCofreWa,
+  instanciaDaOrgComToken,
   resolverInstanciaDaOrg,
   sincronizarInstancia,
   statusInstancia,
   waBase,
 } from "../_shared/wa.ts";
+import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
 
 Deno.serve(async (req) => {
   // Toda resposta leva os headers de CORS do domínio chamador (antes saíam sem origem e o
@@ -57,7 +59,11 @@ Deno.serve(async (req) => {
   await inicializarCofreWa(admin);
   if (!waBase()) return json({ error: "Integração WhatsApp indisponível." }, 503);
   const scope = { userId: context.userId, orgId: context.orgId };
-  const instance = await resolverInstanciaDaOrg(admin, scope, false);
+  // Remetente escolhido na tela. Sem ele, mantém o comportamento antigo (número padrão da org).
+  const chosenId = String(body.instancia_id || "");
+  const instance = chosenId
+    ? await instanciaDaOrgComToken(admin, context.orgId, chosenId)
+    : await resolverInstanciaDaOrg(admin, scope, false);
   if (!instance) return json({ error: "Nenhum número autorizado está configurado." }, 409);
   const status = await statusInstancia(instance.token);
   await sincronizarInstancia(admin, instance, status);
@@ -65,5 +71,47 @@ Deno.serve(async (req) => {
 
   const result = await enviarTextoInstancia(instance.token, number, text);
   if (!result.ok) return json({ error: "Não foi possível enviar a mensagem de teste." }, 409);
-  return json({ ok: true });
+  // Registra na conversa (um único destinatário; nenhum lead é criado ou alterado).
+  const now = new Date().toISOString();
+  const data = (result.data as { data?: { Info?: { Chat?: unknown } } } | null)?.data;
+  const chat = typeof data?.Info?.Chat === "string" ? data.Info.Chat : `${number}@s.whatsapp.net`;
+  const phone = chat.endsWith("@s.whatsapp.net") ? chat.split("@")[0] : number;
+  const { data: conversa, error: convError } = await admin
+    .from("wa_conversas")
+    .upsert(
+      {
+        org_id: context.orgId,
+        instancia_id: instance.id,
+        remote_contact_id: chat,
+        normalized_phone: phone,
+        last_message_at: now,
+        last_outbound_at: now,
+        last_message_preview: text.slice(0, 120),
+        last_message_direction: "out",
+        updated_at: now,
+        ...(body.ai_assume === true ? { ai_enabled: true, ai_paused: false, ai_turns_count: 0 } : {}),
+      },
+      { onConflict: "org_id,instancia_id,remote_contact_id" },
+    )
+    .select("id")
+    .single();
+  const { error: msgError } = conversa
+    ? await admin.from("wa_mensagens").insert({
+        org_id: context.orgId,
+        user_id: context.userId,
+        instancia_id: instance.id,
+        conversa_id: conversa.id,
+        numero: phone,
+        remote_contact_id: chat,
+        direcao: "out",
+        tipo: "text",
+        texto: text,
+        externo_id: extractProviderMessageId(result.data),
+        status: "sent",
+        lida: true,
+        criado_em: now,
+      })
+    : { error: convError };
+  if (msgError) console.error("wa-send-test record failed", msgError.code, msgError.message);
+  return json({ ok: true, registrado: !msgError, conversa_id: conversa?.id ?? null });
 });

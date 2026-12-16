@@ -85,6 +85,12 @@ import {
   type WaSaudeConexoes,
 } from "@/services/whatsapp";
 
+const TEXTO_TESTE =
+  "Olá! Mensagem de teste enviada com sucesso pelo Flow Business WhatsApp Premium.";
+const finalMascarado = (numero?: string | null) => {
+  const digitos = String(numero ?? "").replace(/\D/g, "");
+  return digitos.length >= 4 ? `•••• ${digitos.slice(-4)}` : "número não identificado";
+};
 const MAX_POLL_FAILURES = 3;
 const QR_EXPIRATION_SECONDS = 40;
 
@@ -185,6 +191,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
 
   const [modalTesteAberto, setModalTesteAberto] = useState(false);
   const [chipParaTestar, setChipParaTestar] = useState<WaNumeroItem | null>(null);
+  const [iaAssumeTeste, setIaAssumeTeste] = useState(true);
 
   const [modalTodasAtividades, setModalTodasAtividades] = useState(false);
 
@@ -448,7 +455,11 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
   };
 
   // Enviar Mensagem Manual de Teste
-  const enviarTesteManual = async (numero: string) => {
+  const enviarTesteManual = async (
+    numero: string,
+    instanciaId?: string | null,
+    iaAssume = false,
+  ) => {
     if (numero.replace(/\D/g, "").length < 12) {
       toast.error("Informe um número válido com DDI e DDD (ex: 5511987654321).");
       return;
@@ -457,7 +468,8 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
     try {
       const r = await enviarTesteWhatsapp(
         numero.replace(/\D/g, ""),
-        "Olá! Mensagem de teste enviada com sucesso pelo Flow Business WhatsApp Premium.",
+        TEXTO_TESTE,
+        { instanciaId: instanciaId ?? undefined, iaAssume },
       );
       if (r.ok) {
         toast.success(`Mensagem de teste enviada com sucesso para ${r.para}!`);
@@ -1552,7 +1564,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                     />
                     <Button
                       type="button"
-                      onClick={() => enviarTesteManual(numeroDestinoTeste)}
+                      onClick={() => enviarTesteManual(numeroDestinoTeste, chipAtivoId)}
                       disabled={enviandoMensagemTeste || numeroDestinoTeste.length < 12}
                       className="bg-emerald-600 hover:bg-emerald-700 text-xs text-white font-bold px-3 shrink-0"
                     >
@@ -2105,6 +2117,28 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                 className="rounded-xl border border-white/10 bg-[#121724] text-xs text-white"
               />
             </div>
+            <dl className="space-y-1 rounded-xl border border-white/10 bg-[#121724] p-3 text-xs">
+              <div>
+                <dt className="inline text-home-muted">Remetente: </dt>
+                <dd className="inline font-bold">{finalMascarado(chipParaTestar?.numero)}</dd>
+              </div>
+              <div>
+                <dt className="inline text-home-muted">Destinatário: </dt>
+                <dd className="inline font-bold">{finalMascarado(numeroDestinoTeste)}</dd>
+              </div>
+              <div>
+                <dt className="inline text-home-muted">Texto: </dt>
+                <dd className="inline">{TEXTO_TESTE}</dd>
+              </div>
+            </dl>
+            <label className="flex items-center gap-2 text-xs text-home-muted">
+              <input
+                type="checkbox"
+                checked={iaAssumeTeste}
+                onChange={(e) => setIaAssumeTeste(e.target.checked)}
+              />
+              O SDR de IA responde quando o destinatário responder
+            </label>
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">
@@ -2119,7 +2153,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
             <Button
               type="button"
               onClick={() => {
-                enviarTesteManual(numeroDestinoTeste);
+                enviarTesteManual(numeroDestinoTeste, chipParaTestar?.id, iaAssumeTeste);
                 setModalTesteAberto(false);
               }}
               disabled={numeroDestinoTeste.length < 12}

@@ -303,18 +303,27 @@ Deno.serve(
 
     // 2.1) Notifica o vendedor atribuído (round-robin ou fixo) no WhatsApp dele via Chip da Empresa
     //      O vendedor acompanha em MODO OBSERVADOR sem interromper o SDR Autônomo.
-    if (lead?.id && isFirstLeadReply) {
+    // Também avisa em conversa sem lead (ex.: teste de um único destinatário).
+    if (isFirstLeadReply) {
       try {
         const sdrCfg = (campanha?.sdr_config ?? {}) as Record<string, unknown>;
         const preferredSeller =
           typeof sdrCfg.notify_seller_id === "string" && sdrCfg.notify_seller_id
             ? sdrCfg.notify_seller_id
             : null;
-        const { data: sellerRows } = await admin.rpc("wa_assign_next_seller", {
-          p_org: orgId,
-          p_lead_id: lead.id,
-          p_preferred_user_id: preferredSeller,
-        });
+        const { data: sellerRows } = lead?.id
+          ? await admin.rpc("wa_assign_next_seller", {
+              p_org: orgId,
+              p_lead_id: lead.id,
+              p_preferred_user_id: preferredSeller,
+            })
+          : await admin
+              .from("memberships")
+              .select("whatsapp_notificacao")
+              .eq("org_id", orgId)
+              .eq("receber_alertas_wa", true)
+              .not("whatsapp_notificacao", "is", null)
+              .limit(1);
         const seller = Array.isArray(sellerRows) ? sellerRows[0] : sellerRows;
         const sellerPhone = String(seller?.whatsapp_notificacao ?? "").replace(/\D/g, "");
         if (sellerPhone.length >= 10) {
@@ -335,10 +344,10 @@ Deno.serve(
           if (senderResolved?.token) {
             const alertText = [
               "🔔 *Lead respondeu no WhatsApp!*",
-              `• *Empresa:* ${lead.business_name ?? conversa.contact_name ?? "Lead"}`,
+              `• *Empresa:* ${lead?.business_name ?? conversa.contact_name ?? "Contato"}`,
               `• *WhatsApp:* ${conversa.normalized_phone}`,
               inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
-              "• *Kanban:* Movido para *Qualificação*",
+              lead?.id ? "• *Kanban:* Movido para *Qualificação*" : null,
               "🤖 O *SDR Autônomo* continua conduzindo a negociação. Acompanhe no painel e assuma apenas se desejar intervir.",
             ]
               .filter(Boolean)
@@ -442,7 +451,15 @@ Deno.serve(
     const now = new Date().toISOString();
     const providerMessageId = extractProviderMessageId(sendResult.data);
 
-    await admin.from("wa_mensagens").insert({
+    // user_id é obrigatório e, com a chave de serviço, não há auth.uid() para preenchê-lo.
+    const { data: chipOwner } = await admin
+      .from("wa_instancias")
+      .select("user_id")
+      .eq("id", chipId)
+      .eq("org_id", orgId)
+      .maybeSingle();
+    const { error: recordError } = await admin.from("wa_mensagens").insert({
+      user_id: chipOwner?.user_id,
       org_id: orgId,
       instancia_id: chipId,
       conversa_id: conversa.id,
@@ -459,6 +476,7 @@ Deno.serve(
       lida: true,
       criado_em: now,
     });
+    if (recordError) console.error("wa-ai-sdr reply record failed", recordError.code);
 
     await admin
       .from("wa_conversas")

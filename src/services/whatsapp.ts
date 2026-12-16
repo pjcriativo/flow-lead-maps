@@ -1713,10 +1713,20 @@ export async function historicoCampanhaWa(campanhaId: string): Promise<WaHistori
 export type WaEnvio = { ok: boolean; para?: string; error?: string };
 
 /** Envia 1 mensagem de teste para um número (DDI+DDD). Erro real da Evolution. */
-export async function enviarTesteWhatsapp(numero: string, texto?: string): Promise<WaEnvio> {
+export async function enviarTesteWhatsapp(
+  numero: string,
+  texto?: string,
+  opcoes: { instanciaId?: string; iaAssume?: boolean } = {},
+): Promise<WaEnvio> {
   const context = await requireWhatsappAdministrator();
   const { data, error } = await supabase.functions.invoke("wa-send-test", {
-    body: { number: numero, text: texto, org_id: context.orgId },
+    body: {
+      number: numero,
+      text: texto,
+      instancia_id: opcoes.instanciaId,
+      ai_assume: opcoes.iaAssume,
+      org_id: context.orgId,
+    },
   });
   if (error) throw error;
   return data as WaEnvio;
