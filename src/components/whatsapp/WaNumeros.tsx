@@ -472,7 +472,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
         { instanciaId: instanciaId ?? undefined, iaAssume },
       );
       if (r.ok) {
-        toast.success(`Mensagem de teste enviada com sucesso para ${r.para}!`);
+        toast.success(`Mensagem de teste enviada para ${finalMascarado(numero)}.`);
       } else {
         toast.error(r.error ?? "Falha no envio da mensagem de teste");
       }

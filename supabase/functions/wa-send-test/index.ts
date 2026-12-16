@@ -73,9 +73,10 @@ Deno.serve(async (req) => {
   if (!result.ok) return json({ error: "Não foi possível enviar a mensagem de teste." }, 409);
   // Registra na conversa (um único destinatário; nenhum lead é criado ou alterado).
   const now = new Date().toISOString();
-  const data = (result.data as { data?: { Info?: { Chat?: unknown } } } | null)?.data;
-  const chat = typeof data?.Info?.Chat === "string" ? data.Info.Chat : `${number}@s.whatsapp.net`;
-  const phone = chat.endsWith("@s.whatsapp.net") ? chat.split("@")[0] : number;
+  // Sempre pelo número: a resposta do contato chega como <número>@s.whatsapp.net. Gravar o
+  // identificador @lid devolvido no envio abria uma 2ª conversa, sem o SDR ligado.
+  const chat = `${number}@s.whatsapp.net`;
+  const phone = number;
   const { data: conversa, error: convError } = await admin
     .from("wa_conversas")
     .upsert(
