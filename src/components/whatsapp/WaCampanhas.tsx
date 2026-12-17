@@ -130,9 +130,7 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
     { id: string; name: string; count?: number }[]
   >([]);
   const [elegibilidade, setElegibilidade] = useState({ total: 0, elegiveis: 0 });
-  const [textoMensagem, setTextoMensagem] = useState(
-    "Olá, {nome}! Tudo bem? Vi que o {empresa} é referência em gastronomia. Gostaria de apresentar uma oportunidade exclusiva de aceleração comercial.",
-  );
+  const [textoMensagem, setTextoMensagem] = useState("");
   const [scripts, setScripts] = useState<WaScript[]>([]);
   const [salvandoRascunho, setSalvandoRascunho] = useState(false);
   const [acaoCampanhaId, setAcaoCampanhaId] = useState<string | null>(null);
@@ -177,9 +175,6 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
 
       if (listasDb.status === "fulfilled" && listasDb.value.data) {
         setListasDisponiveis(listasDb.value.data);
-        if (listasDb.value.data.length > 0 && !listaSelecionadaId) {
-          setListaSelecionadaId(listasDb.value.data[0].id);
-        }
       }
 
       if (scriptsDb.status === "fulfilled") {
@@ -294,7 +289,7 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
       console.error("Falha ao carregar campanhas WhatsApp", error);
       toast.error("Não foi possível carregar as campanhas desta organização.");
     }
-  }, [listaSelecionadaId]);
+  }, []);
 
   useEffect(() => {
     carregarDadosReais();
@@ -318,6 +313,8 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
         });
       }
     };
+    // Zera antes de recalcular: nunca mostrar o total da lista anterior.
+    setElegibilidade({ total: 0, elegiveis: 0 });
     void carregarElegibilidade().catch((error) => {
       if (ativo) {
         setElegibilidade({ total: 0, elegiveis: 0 });
@@ -1351,12 +1348,14 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
               {/* Preview no WhatsApp */}
               <div className="rounded-xl border border-emerald-500/20 bg-[#080b12] p-3 space-y-1.5">
                 <div className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider flex items-center gap-1">
-                  <SiWhatsapp className="h-3 w-3" /> Prévia da mensagem
+                  <SiWhatsapp className="h-3 w-3" /> Prévia da mensagem (empresa de exemplo)
                 </div>
                 <div className="rounded-lg bg-[#0e3b2e] p-2.5 text-xs text-[#e6f4ee] leading-relaxed shadow-sm">
-                  {textoMensagem
-                    .replace(/{nome}/g, "Carla")
-                    .replace(/{empresa}/g, "Restaurante Sabor & Arte")}
+                  {textoMensagem.trim()
+                    ? textoMensagem
+                        .replace(/{nome}/g, "[nome do contato]")
+                        .replace(/{empresa}/g, "Restaurante Sabor & Arte")
+                    : "Escreva a mensagem para ver a prévia."}
                 </div>
               </div>
 
@@ -1370,6 +1369,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                 </Button>
                 <Button
                   onClick={() => setEtapaAssistente(4)}
+                  disabled={!textoMensagem.trim()}
                   className="flex-1 bg-home-orange text-white hover:bg-orange-600"
                 >
                   Revisar <ArrowRight className="h-4 w-4 ml-1" />
@@ -1413,7 +1413,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="wa-campaign-timezone" className="text-[11px] text-home-muted">
-                      Fuso horÃ¡rio
+                      Fuso horário
                     </Label>
                     <select
                       id="wa-campaign-timezone"
@@ -1421,7 +1421,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                       onChange={(event) => setFusoHorario(event.target.value)}
                       className="h-8 w-full rounded-md border border-[#1b2334] bg-[#0c101a] px-2 text-xs text-white"
                     >
-                      <option value="America/Sao_Paulo">BrasÃ­lia (America/Sao_Paulo)</option>
+                      <option value="America/Sao_Paulo">Brasília (America/Sao_Paulo)</option>
                       <option value="America/Manaus">Manaus (America/Manaus)</option>
                       <option value="America/Rio_Branco">Rio Branco (America/Rio_Branco)</option>
                     </select>
@@ -1510,8 +1510,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                 <Send className="h-3 w-3 text-emerald-400" />
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-sm font-bold text-white">8.547</span>
-                <span className="text-[10px] font-bold text-emerald-400">↑ 12%</span>
+                <span className="text-sm font-bold text-white">{kpis.mensagensEnviadas.toLocaleString("pt-BR")}</span>
               </div>
             </div>
 
@@ -1521,8 +1520,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                 <CheckCheck className="h-3 w-3 text-cyan-400" />
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-sm font-bold text-white">92,4%</span>
-                <span className="text-[10px] font-bold text-emerald-400">↑ 3%</span>
+                <span className="text-sm font-bold text-white">{kpis.taxaEntrega.toLocaleString("pt-BR")}%</span>
               </div>
             </div>
 
@@ -1532,11 +1530,14 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                 <MessageCircle className="h-3 w-3 text-home-orange" />
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-sm font-bold text-white">15,7%</span>
-                <span className="text-[10px] font-bold text-emerald-400">↑ 8%</span>
+                <span className="text-sm font-bold text-white">{kpis.taxaResposta.toLocaleString("pt-BR")}%</span>
               </div>
             </div>
           </div>
+
+          <p className="text-[11px] font-bold text-amber-300">
+            Gráfico ilustrativo: ainda não há série histórica. Os números acima são os reais.
+          </p>
 
           {/* Gráfico de Linhas SVG com 3 Séries (Azul, Verde, Laranja) */}
           <div className="relative pt-2">
