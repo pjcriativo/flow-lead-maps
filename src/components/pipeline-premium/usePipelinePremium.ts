@@ -193,6 +193,7 @@ export function usePipelinePremium() {
     proposta: useStageFeed("proposta", serverFilters),
     negociacao: useStageFeed("negociacao", serverFilters),
     fechado: useStageFeed("fechado", serverFilters),
+    nao_qualificado: useStageFeed("nao_qualificado", serverFilters),
   } satisfies Record<PipelineStageKey, ReturnType<typeof useStageFeed>>;
 
   // Contagens por status em uma só passada. Sem filtros as duas consultas têm a mesma chave e viram uma.
@@ -290,6 +291,7 @@ export function usePipelinePremium() {
     proposta: useStageOpportunities(feeds.proposta.data, names),
     negociacao: useStageOpportunities(feeds.negociacao.data, names),
     fechado: useStageOpportunities(feeds.fechado.data, names),
+    nao_qualificado: useStageOpportunities(feeds.nao_qualificado.data, names),
   } satisfies Record<PipelineStageKey, OpportunityItem[]>;
 
   const stageFeeds = Object.fromEntries(
@@ -321,6 +323,7 @@ export function usePipelinePremium() {
       byStage.proposta,
       byStage.negociacao,
       byStage.fechado,
+      byStage.nao_qualificado,
     ],
   );
 

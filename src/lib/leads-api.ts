@@ -380,6 +380,8 @@ export async function createLead(input: CreateLeadInput): Promise<Lead> {
       notes: input.notes?.trim() || null,
       list_id: input.list_id || null,
       status: input.initialStatus ?? "new",
+      // Criado direto numa etapa do Pipeline: foi uma pessoa que o colocou lá.
+      ...(input.initialStatus ? { pipeline_em: new Date().toISOString() } : {}),
       score: 0,
       sem_contato: !phone && !whatsapp && !email,
       has_phone: Boolean(phone || whatsapp),
@@ -428,6 +430,8 @@ export async function updateLeadStatus(
     .update({
       status,
       updated_at: now,
+      // Etapa escolhida por uma pessoa coloca o contato no Pipeline.
+      pipeline_em: now,
       ...(status === "lost" || status === "nurture"
         ? {}
         : { motivo_perda: null, motivo_perda_nota: null, perda_em: null }),
@@ -477,7 +481,11 @@ export async function updateLeadsStatus(ids: string[], status: string): Promise<
   if (!ids.length) return;
   const { error } = await supabase
     .from("leads")
-    .update({ status, updated_at: new Date().toISOString() })
+    .update({
+      status,
+      updated_at: new Date().toISOString(),
+      pipeline_em: new Date().toISOString(),
+    })
     .in("id", ids);
   if (error) throw error;
 }

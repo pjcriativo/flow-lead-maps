@@ -24,6 +24,14 @@ function leadsQuery() {
   return supabase.from("leads").select("*");
 }
 
+/**
+ * Só está no Pipeline quem respondeu ou foi colocado por uma pessoa (`pipeline_em`, mantido pelo
+ * banco). Contato salvo, disparado sem resposta ou em nutrição fica apenas em Leads.
+ */
+function noPipeline(query: ReturnType<typeof leadsQuery>): ReturnType<typeof leadsQuery> {
+  return query.not("pipeline_em", "is", null).neq("status", "nurture");
+}
+
 function applyPlan(query: ReturnType<typeof leadsQuery>, plan: PipelineFilterPlan) {
   let q = query;
   for (const clause of plan.or) q = q.or(clause);
@@ -52,7 +60,7 @@ export async function fetchPipelineStagePage(
   pageSize = PIPELINE_PAGE_SIZE,
 ): Promise<PipelineStagePage> {
   if (filters.stage !== "all" && filters.stage !== stage) return { items: [], hasMore: false };
-  let query = applyPlan(leadsQuery(), pipelineFilterPlan(filters)).in("status", [
+  let query = applyPlan(noPipeline(leadsQuery()), pipelineFilterPlan(filters)).in("status", [
     ...STAGE_STATUSES[stage],
   ]);
   if (cursor) query = query.or(cursorClause(cursor));
@@ -106,7 +114,7 @@ export async function fetchProposalLeadStatuses(
   for (let i = 0; i < unique.length; i += ID_CHUNK) chunks.push(unique.slice(i, i + ID_CHUNK));
   const results = await Promise.all(
     chunks.map(async (chunk) => {
-      let query = leadsQuery().in("id", chunk);
+      let query = noPipeline(leadsQuery()).in("id", chunk);
       if (plan) query = applyPlan(query, plan);
       const { data, error } = await query.limit(ID_CHUNK);
       if (error) throw error;

@@ -5723,6 +5723,7 @@ export type Database = {
           org_id: string | null
           origem_estrategia: string | null
           origem_fonte: string | null
+          pipeline_em: string | null
           owner_name: string | null
           perda_em: string | null
           phone: string | null
@@ -5779,6 +5780,7 @@ export type Database = {
           org_id?: string | null
           origem_estrategia?: string | null
           origem_fonte?: string | null
+          pipeline_em?: string | null
           owner_name?: string | null
           perda_em?: string | null
           phone?: string | null
@@ -5835,6 +5837,7 @@ export type Database = {
           org_id?: string | null
           origem_estrategia?: string | null
           origem_fonte?: string | null
+          pipeline_em?: string | null
           owner_name?: string | null
           perda_em?: string | null
           phone?: string | null

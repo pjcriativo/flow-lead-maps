@@ -66,6 +66,7 @@ export function PipelineFiltersBar({
         <option value="proposta">Proposta</option>
         <option value="negociacao">Negociação</option>
         <option value="fechado">Fechado</option>
+        <option value="nao_qualificado">Não qualificado</option>
       </FilterSelect>
 
       <FilterSelect value={selectedResponsible} onChange={onResponsibleChange} label="Responsável">

@@ -494,6 +494,7 @@ function parseStage(stage: string): PipelineStageKey {
     case "proposta":
     case "negociacao":
     case "fechado":
+    case "nao_qualificado":
       return stage;
     default:
       throw new Error(`Etapa não suportada: ${stage}`);

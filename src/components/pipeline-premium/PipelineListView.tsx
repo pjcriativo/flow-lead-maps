@@ -1,11 +1,5 @@
 import type { MouseEvent } from "react";
-import {
-  ArrowRightLeft,
-  ChevronDown,
-  Loader2,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Loader2, Trash2, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HelpTip } from "@/components/ui/help-tip";
 import { LeadScoreBadge } from "@/components/leads-premium/LeadScoreBadge";
@@ -43,6 +37,7 @@ const STAGE_BADGE_TONE: Record<string, string> = {
   proposta: "border-cyan-500/30 bg-cyan-500/10 text-cyan-300",
   negociacao: "border-orange-500/30 bg-orange-500/10 text-orange-300",
   fechado: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+  nao_qualificado: "border-rose-500/30 bg-rose-500/10 text-rose-300",
 };
 
 export function PipelineListView({
@@ -135,7 +130,11 @@ export function PipelineListView({
                   <td className="max-w-[17rem] px-3 py-3" title={item.company}>
                     <div className="truncate font-semibold text-white">{item.company}</div>
                     <div className="truncate text-[11px] text-home-muted">
-                      {item.contactName || item.whatsapp || item.phone || item.email || "Sem contato"}
+                      {item.contactName ||
+                        item.whatsapp ||
+                        item.phone ||
+                        item.email ||
+                        "Sem contato"}
                     </div>
                   </td>
                   <td className="px-3 py-3">
@@ -152,9 +151,7 @@ export function PipelineListView({
                   <td className="px-3 py-3 text-center">
                     <LeadScoreBadge score={item.score} size="sm" />
                   </td>
-                  <td className="px-3 py-3 font-semibold text-white">
-                    {item.value || "—"}
-                  </td>
+                  <td className="px-3 py-3 font-semibold text-white">{item.value || "—"}</td>
                   <td className="px-3 py-3 text-home-muted">{item.responsible}</td>
                   <td className="px-3 py-3 text-home-muted">
                     {new Date(item.updatedAt).toLocaleDateString("pt-BR")}
@@ -203,7 +200,9 @@ export function PipelineListView({
             type="button"
             disabled={!hasSelection || !canDelete || bulkPending}
             onClick={onBulkDelete}
-            title={!canDelete ? "Apenas administradores ou gerentes podem excluir leads" : undefined}
+            title={
+              !canDelete ? "Apenas administradores ou gerentes podem excluir leads" : undefined
+            }
             className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-300 transition-colors hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Trash2 className="size-3" />

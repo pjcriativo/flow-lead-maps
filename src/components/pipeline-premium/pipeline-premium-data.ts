@@ -2,7 +2,7 @@ import type { Lead, LeadStatus } from "@/lib/leads-api";
 import type { Proposta } from "@/types";
 
 export type PipelineStageKey =
-  "novo" | "contato" | "qualificacao" | "proposta" | "negociacao" | "fechado";
+  "novo" | "contato" | "qualificacao" | "proposta" | "negociacao" | "fechado" | "nao_qualificado";
 
 export type OpportunityChannel = "maps" | "instagram" | "linkedin" | "manual";
 
@@ -103,6 +103,11 @@ export const PIPELINE_STAGE_DEFINITIONS: ReadonlyArray<
     title: "Fechado",
     badgeColor: "border-emerald-800/80 bg-emerald-950/60 text-emerald-300",
   },
+  {
+    key: "nao_qualificado",
+    title: "Não qualificado",
+    badgeColor: "border-rose-800/80 bg-rose-950/60 text-rose-300",
+  },
 ];
 
 const STATUS_STAGE: Record<LeadStatus, PipelineStageKey> = {
@@ -114,7 +119,7 @@ const STATUS_STAGE: Record<LeadStatus, PipelineStageKey> = {
   responded: "negociacao",
   meeting: "negociacao",
   won: "fechado",
-  lost: "fechado",
+  lost: "nao_qualificado",
 };
 
 /** Status persistidos que pertencem a cada etapa (inverso de STATUS_STAGE). */
@@ -126,6 +131,7 @@ export const STAGE_STATUSES: Record<PipelineStageKey, readonly LeadStatus[]> = (
     proposta: [],
     negociacao: [],
     fechado: [],
+    nao_qualificado: [],
   };
   for (const [status, stage] of Object.entries(STATUS_STAGE)) {
     result[stage as PipelineStageKey].push(status as LeadStatus);
@@ -140,6 +146,7 @@ export const STAGE_TARGET_STATUS: Record<PipelineStageKey, LeadStatus> = {
   proposta: "proposta_enviada",
   negociacao: "meeting",
   fechado: "won",
+  nao_qualificado: "lost",
 };
 
 export function stageForStatus(status: LeadStatus): PipelineStageKey {

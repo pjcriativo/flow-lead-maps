@@ -122,7 +122,7 @@ test("totais e valores por etapa usam os números reais, não só os cards carre
     ]),
   );
   const stages = buildPipelineStagesFromTotals(
-    { novo: 5000, contato: 0, qualificacao: 0, proposta: 0, negociacao: 2, fechado: 0 },
+    { novo: 5000, contato: 0, qualificacao: 0, proposta: 0, negociacao: 2, fechado: 0, nao_qualificado: 0 },
     {
       novo: negotiation.novo,
       contato: zero,
@@ -130,6 +130,7 @@ test("totais e valores por etapa usam os números reais, não só os cards carre
       proposta: zero,
       negociacao: negotiation.negociacao,
       fechado: zero,
+      nao_qualificado: zero,
     },
   );
   assert.equal(stages[0].count, 5000);

@@ -89,7 +89,7 @@ function proposal(overrides = {}) {
   };
 }
 
-test("todos os status persistidos entram em uma das seis etapas aprovadas", () => {
+test("todos os status persistidos entram em uma das etapas aprovadas", () => {
   const expected = {
     new: "novo",
     contacted: "contato",
@@ -99,7 +99,7 @@ test("todos os status persistidos entram em uma das seis etapas aprovadas", () =
     responded: "negociacao",
     meeting: "negociacao",
     won: "fechado",
-    lost: "fechado",
+    lost: "nao_qualificado",
   };
 
   for (const [status, stage] of Object.entries(expected)) {
@@ -112,6 +112,7 @@ test("todos os status persistidos entram em uma das seis etapas aprovadas", () =
     "proposta",
     "negociacao",
     "fechado",
+    "nao_qualificado",
   ]);
   assert.throws(() => parseLeadStatus("inventado"), /não suportado/);
 });
