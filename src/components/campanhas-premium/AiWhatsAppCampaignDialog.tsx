@@ -36,15 +36,16 @@ export function AiWhatsAppCampaignDialog({
   onCreated,
   agente,
 }: AiWhatsAppCampaignDialogProps) {
-  // Vindo de um agente, começa pela lista existente: a busca no Maps tem custo.
-  const [sourceMode, setSourceMode] = useState<"google_maps" | "existing_list">(
-    agente ? "existing_list" : "google_maps",
-  );
+  // Começa pela lista existente: a busca no Maps tem custo.
+  const [sourceMode, setSourceMode] = useState<"google_maps" | "existing_list">("existing_list");
   const [lists, setLists] = useState<LeadListOption[]>([]);
   const [selectedListId, setSelectedListId] = useState("");
-  const [nicho, setNicho] = useState("Clínica odontológica");
-  const [cidade, setCidade] = useState("São Paulo");
-  const [uf, setUf] = useState("SP");
+  // Contatos com telefone da lista escolhida; null enquanto conta.
+  const [contacts, setContacts] = useState<{ listId: string; total: number } | null>(null);
+  const [mapsListId, setMapsListId] = useState("");
+  const [nicho, setNicho] = useState("");
+  const [cidade, setCidade] = useState("");
+  const [uf, setUf] = useState("");
   const [limite, setLimite] = useState(30);
   const [campaignName, setCampaignName] = useState("");
   const [sdrConfigOpen, setSdrConfigOpen] = useState(false);
@@ -73,9 +74,7 @@ export function AiWhatsAppCampaignDialog({
           .order("created_at", { ascending: false })
           .limit(40);
         if (active && data) {
-          const rows = data as unknown as LeadListOption[];
-          setLists(rows);
-          if (rows.length > 0) setSelectedListId(String(rows[0].id));
+          setLists(data as unknown as LeadListOption[]);
         }
       } catch {
         /* ignore */
@@ -86,20 +85,40 @@ export function AiWhatsAppCampaignDialog({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !selectedListId) return;
+    let active = true;
+    setContacts(null);
+    (async () => {
+      const org = await getActiveOrganizationContext();
+      const { count, error } = await supabase
+        .from("leads")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", org.orgId)
+        .eq("list_id", selectedListId)
+        .or("whatsapp.not.is.null,phone.not.is.null");
+      if (!active) return;
+      if (error) toast.error("Não foi possível contar os contatos da lista.");
+      else setContacts({ listId: selectedListId, total: count ?? 0 });
+    })();
+    return () => {
+      active = false;
+    };
+  }, [open, selectedListId]);
+
   if (!open) return null;
 
+  const total = contacts && contacts.listId === selectedListId ? contacts.total : null;
+  const canLaunch = sourceMode === "google_maps" || (total ?? 0) > 0;
+
   const handleLaunch = async () => {
-    if (!sdrModalState.initialMessage.trim()) {
+    if (sourceMode === "existing_list" && !sdrModalState.initialMessage.trim()) {
       toast.error("Informe a mensagem inicial do SDR Autônomo.");
       return;
     }
     setSubmitting(true);
     try {
       const org = await getActiveOrganizationContext();
-      let targetListId = selectedListId;
-      let targetLeadIds: string[] | undefined;
-      let resolvedName = campaignName.trim();
-
       if (sourceMode === "google_maps") {
         if (!nicho.trim() || !cidade.trim()) {
           toast.error("Informe o nicho e a cidade para prospectar.");
@@ -133,7 +152,7 @@ export function AiWhatsAppCampaignDialog({
           setProgressLabel("");
           return;
         }
-        setProgressLabel("Salvando lista e preparando campanha IA...");
+        setProgressLabel("Salvando a lista...");
         const listName = resolveListName("", nicho.trim(), cidade.trim(), uf.trim());
         const lista = await criarListaComLeads({
           name: listName,
@@ -145,25 +164,28 @@ export function AiWhatsAppCampaignDialog({
           leadIds: foundIds,
           orgId: org.orgId,
         });
-        targetListId = lista.id;
-        targetLeadIds = foundIds;
-        if (!resolvedName) resolvedName = `IA · ${listName}`;
-      } else {
-        if (!targetListId) {
-          toast.error("Selecione uma lista de leads.");
-          setSubmitting(false);
-          return;
-        }
-        const chosen = lists.find((l) => l.id === targetListId);
-        if (!resolvedName) resolvedName = `IA · ${chosen?.name ?? "Campanha WhatsApp"}`;
+        // Só cria a lista. O disparo é um segundo clique, depois da conferência.
+        setLists((atual) => [{ id: lista.id, name: listName }, ...atual]);
+        setSelectedListId(lista.id);
+        setMapsListId(lista.id);
+        setSourceMode("existing_list");
+        toast.success(
+          `${foundIds.length} empresa(s) na lista "${listName}". Confira e confirme o disparo.`,
+        );
+        return;
       }
 
+      if (!selectedListId || !total) {
+        toast.error("Selecione uma lista com contatos.");
+        return;
+      }
+      const chosen = lists.find((l) => l.id === selectedListId);
+
       setProgressLabel("Ativando rodízio de chips e SDR Autônomo...");
-      await launchAiWhatsAppCampaign({
+      const result = await launchAiWhatsAppCampaign({
         orgId: org.orgId,
-        listId: targetListId,
-        leadIds: targetLeadIds,
-        campaignName: resolvedName,
+        listId: selectedListId,
+        campaignName: campaignName.trim() || `IA · ${chosen?.name ?? "Campanha WhatsApp"}`,
         initialMessage: sdrModalState.initialMessage.trim(),
         aiPrompt: agente?.aiPrompt ?? DEFAULT_AI_SDR_PROMPT,
         dispatchIntervalSeconds: sdrModalState.dispatchIntervalSeconds,
@@ -174,11 +196,11 @@ export function AiWhatsAppCampaignDialog({
         sendWindowEnd: sdrModalState.sendWindowEnd,
         grantOptIn: true,
         consentSource:
-          sourceMode === "google_maps" ? "prospeccao_ia_google_maps" : "prospeccao_ia_lista",
+          selectedListId === mapsListId ? "prospeccao_ia_google_maps" : "prospeccao_ia_lista",
       });
 
       toast.success(
-        "SDR Autônomo ativado! Disparos iniciados com o timer configurado, respostas irão para Qualificação e o vendedor será avisado no WhatsApp.",
+        `${result.queued} mensagem(ns) na fila${result.blocked ? `, ${result.blocked} bloqueada(s)` : ""}. O envio segue o intervalo e o horário ${sdrModalState.sendWindowStart}–${sdrModalState.sendWindowEnd}.`,
       );
       onCreated();
       onClose();
@@ -206,8 +228,8 @@ export function AiWhatsAppCampaignDialog({
                 <HelpTip id="sdr_autonomo" />
               </div>
               <p className="text-xs text-slate-400">
-                O SDR prospecta, dispara no timer configurado, conduz a qualificação, move para
-                Qualificação e avisa o vendedor no WhatsApp.
+                A busca no Maps só monta a lista. O disparo começa depois da sua confirmação; quem
+                responder é atendido pelo SDR e o vendedor é avisado.
               </p>
             </div>
           </div>
@@ -296,12 +318,22 @@ export function AiWhatsAppCampaignDialog({
                 onChange={(e) => setSelectedListId(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               >
+                <option value="" disabled>
+                  Escolha uma lista
+                </option>
                 {lists.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name} {typeof l.lead_count === "number" ? `(${l.lead_count} leads)` : ""}
                   </option>
                 ))}
               </select>
+              {selectedListId && (
+                <p className="mt-1.5 text-xs text-slate-400">
+                  {total === null
+                    ? "Contando contatos..."
+                    : `${total} contato(s) com telefone nesta lista. Ao disparar, eles ficam registrados como autorizados a receber sua mensagem.`}
+                </p>
+              )}
             </div>
           )}
 
@@ -373,7 +405,7 @@ export function AiWhatsAppCampaignDialog({
             <button
               type="button"
               onClick={handleLaunch}
-              disabled={submitting}
+              disabled={submitting || !canLaunch}
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
             >
               {submitting ? (
@@ -382,7 +414,12 @@ export function AiWhatsAppCampaignDialog({
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-4 w-4" /> Prospectar e Iniciar Disparo com IA
+                  <Sparkles className="h-4 w-4" />
+                  {sourceMode === "google_maps"
+                    ? "Buscar empresas (busca paga)"
+                    : total
+                      ? `Disparar para ${total} contato(s)`
+                      : "Disparar"}
                 </>
               )}
             </button>

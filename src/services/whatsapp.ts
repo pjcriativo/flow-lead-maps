@@ -2,6 +2,7 @@
 // Edge Functions wa-connect / wa-send-test (que falam com a Evolution GO). As
 // chaves da Evolution ficam só no secret do servidor — nunca aqui no cliente.
 import { supabase } from "@/integrations/supabase/client";
+import { mensagemDaEdge } from "@/lib/edge-error";
 import {
   getActiveOrganizationContext,
   type ActiveOrganizationContext,
@@ -1416,7 +1417,7 @@ async function invokeCampaignControl(
   const { data, error } = await supabase.functions.invoke("wa-campaign-control", {
     body: { ...body, org_id: context.orgId },
   });
-  if (error) throw error;
+  if (error) throw new Error(await mensagemDaEdge(error, "O motor de campanhas não respondeu."));
   if (!data || typeof data !== "object")
     throw new Error("Resposta inválida do motor de campanhas.");
   return data as Record<string, unknown>;
@@ -1728,7 +1729,7 @@ export async function enviarTesteWhatsapp(
       org_id: context.orgId,
     },
   });
-  if (error) throw error;
+  if (error) throw new Error(await mensagemDaEdge(error, "Não foi possível enviar o teste."));
   return data as WaEnvio;
 }
 

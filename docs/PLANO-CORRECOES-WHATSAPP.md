@@ -29,6 +29,16 @@ Regras: o rodízio não muda e nenhum número é excluído.
 | Motor de automações (`automation_execution_enabled`) | Autorização: a chave vale para todas as organizações |
 | Prospecção por Google Maps com provedor pago | Autorização de gasto para a ação |
 
+## Disparo de campanha (17/12/2026, Parte 7 do documento de testes)
+
+- Causa do erro "non-2xx": `wa_prepare_campaign` usa `digest()` sem enxergar o schema `extensions`.
+  Nenhuma fila foi preparada até hoje (`wa_envios` vazio).
+- No código: mensagem real na tela, rascunho cancelado quando a fila falha, nenhuma lista
+  pré-selecionada, busca no Maps separada do disparo, total de contatos no botão.
+- Aguardando autorização: aplicar `202612170001_wa_prepare_campaign_digest.sql` e publicar
+  `wa-campaign-control`. O cron `wa-send-worker` está ativo: depois disso, campanha liberada envia.
+- Ainda aberto: "não" do contato avisar o vendedor; cartão no Pipeline só depois da resposta.
+
 ## A fazer, em ordem
 
 ### Lote 1 — confiabilidade do teste

@@ -17,12 +17,18 @@ type CampaignAction =
   | "release_dispatch"
   | "hold_dispatch";
 
-/** Mensagens claras para as recusas de liberação de disparo (o resto segue a mensagem genérica). */
-const RECUSAS_LIBERACAO: Record<string, string> = {
+/** Mensagens claras para as recusas do banco (o resto segue a mensagem genérica). */
+const RECUSAS: Record<string, string> = {
   "campaign is not approved":
     "A campanha precisa estar aprovada (fila preparada) antes da liberação.",
   "campaign cannot be released": "Só campanhas ativas ou agendadas podem ter o disparo liberado.",
   "release reason is required": "Informe o motivo da liberação (mínimo 10 caracteres).",
+  "no connected dispatch instance":
+    "Nenhum número de disparo está conectado. Conecte um em Números.",
+  "list is empty": "A lista escolhida não tem contatos.",
+  "list not found": "A lista escolhida não foi encontrada.",
+  "campaign cannot be prepared": "Esta campanha já foi cancelada ou concluída.",
+  "not authorized": "Seu perfil não pode disparar campanhas. Peça a um administrador ou gerente.",
 };
 
 function text(value: unknown): string | null {
@@ -265,7 +271,9 @@ Deno.serve(async (req) => {
           ? Math.trunc(body.daily_limit_per_chip)
           : 40;
       const allowedInstanceIds = Array.isArray(body.allowed_instance_ids)
-        ? body.allowed_instance_ids.filter((v): v is string => typeof v === "string" && v.length > 10)
+        ? body.allowed_instance_ids.filter(
+            (v): v is string => typeof v === "string" && v.length > 10,
+          )
         : null;
       const sdrConfig =
         body.sdr_config && typeof body.sdr_config === "object" ? body.sdr_config : null;
@@ -343,14 +351,16 @@ Deno.serve(async (req) => {
       p_action: action,
       p_reason: text(body.reason),
     });
-    if (error) {
-      const recusa = RECUSAS_LIBERACAO[String(error.message ?? "")];
-      if (recusa) return json({ error: recusa }, 409, req);
-      throw error;
-    }
+    if (error) throw error;
     return json({ ok: true, status: data }, 200, req);
   } catch (error) {
-    console.error("wa campaign control failed", error instanceof Error ? error.message : "unknown");
-    return json({ error: "Não foi possível concluir a operação da campanha." }, 409, req);
+    // O erro do PostgREST é um objeto simples, não uma instância de Error.
+    const detalhe = String((error as { message?: unknown } | null)?.message ?? "unknown");
+    console.error("wa campaign control failed", action, detalhe);
+    return json(
+      { error: RECUSAS[detalhe] ?? "Não foi possível concluir a operação da campanha." },
+      409,
+      req,
+    );
   }
 });

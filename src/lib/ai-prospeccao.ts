@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { mensagemDaEdge } from "@/lib/edge-error";
 
 export interface SdrAutonomoConfig {
   sdr_name: string;
@@ -31,7 +32,8 @@ export interface LaunchAiCampaignInput {
 export interface LaunchAiCampaignResult {
   campaignId: string;
   optInGranted: number;
-  preparedResult: Record<string, unknown>;
+  queued: number;
+  blocked: number;
 }
 
 export const DEFAULT_AI_INITIAL_MESSAGE =
@@ -59,7 +61,9 @@ async function invokeCampaignControl(
   const { data, error } = await supabase.functions.invoke("wa-campaign-control", {
     body: { ...body, org_id: orgId },
   });
-  if (error) throw error;
+  if (error) {
+    throw new Error(await mensagemDaEdge(error, "O motor de campanhas não respondeu."));
+  }
   if (!data || typeof data !== "object") {
     throw new Error("Resposta inválida do motor de campanhas.");
   }
@@ -72,6 +76,9 @@ async function invokeCampaignControl(
  * 2) Cria campanha WhatsApp vinculada ao Agente IA (ai_auto_reply = true)
  * 3) Prepara a fila de envios (wa_envios)
  * 4) Libera imediatamente para o rodízio de chips (wa-send-worker)
+ *
+ * Se 3 ou 4 falharem, o rascunho é cancelado: cada nova tentativa cria outra campanha, e duas
+ * filas para a mesma lista enviariam a mesma mensagem duas vezes.
  */
 export async function launchAiWhatsAppCampaign(
   input: LaunchAiCampaignInput,
@@ -127,21 +134,35 @@ export async function launchAiWhatsAppCampaign(
     throw new Error("Campanha criada sem identificador retornado.");
   }
 
-  const preparedResult = await invokeCampaignControl(input.orgId, {
-    action: "prepare",
-    campaign_id: campaignId,
-    purpose: input.consentSource ?? "prospeccao_ia_google_maps",
-  });
+  try {
+    const prepared = await invokeCampaignControl(input.orgId, {
+      action: "prepare",
+      campaign_id: campaignId,
+      purpose: input.consentSource ?? "prospeccao_ia_google_maps",
+    });
+    const row = (Array.isArray(prepared.result) ? prepared.result[0] : prepared.result) as
+      { queued_count?: unknown; blocked_count?: unknown } | undefined;
+    const queued = Number(row?.queued_count ?? 0);
+    const blocked = Number(row?.blocked_count ?? 0);
+    if (queued === 0) {
+      throw new Error(
+        `Nenhuma mensagem entrou na fila (${blocked} contato(s) bloqueado(s) por telefone ou consentimento). Nada foi enviado.`,
+      );
+    }
 
-  await invokeCampaignControl(input.orgId, {
-    action: "release_dispatch",
-    campaign_id: campaignId,
-    reason: "Prospecção Automática com IA iniciada em 1 clique",
-  });
+    await invokeCampaignControl(input.orgId, {
+      action: "release_dispatch",
+      campaign_id: campaignId,
+      reason: "Prospecção Automática com IA iniciada em 1 clique",
+    });
 
-  return {
-    campaignId,
-    optInGranted,
-    preparedResult,
-  };
+    return { campaignId, optInGranted, queued, blocked };
+  } catch (error) {
+    await invokeCampaignControl(input.orgId, {
+      action: "cancel",
+      campaign_id: campaignId,
+      reason: "Falha ao preparar ou liberar o disparo",
+    }).catch(() => undefined);
+    throw error;
+  }
 }
