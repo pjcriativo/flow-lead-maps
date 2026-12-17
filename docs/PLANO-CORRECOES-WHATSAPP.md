@@ -24,7 +24,7 @@ Regras: o rodízio não muda e nenhum número é excluído.
 | Item | O que falta |
 |---|---|
 | Resposta escrita por IA | Crédito na Anthropic ou na OpenAI |
-| Tela de chave de IA do agente WhatsApp | Layout em preparo pelo dono |
+| Testar a chave do agente na tela nova | Crédito na conta do provedor |
 | Transcrição de áudio e leitura de imagem | Chave com crédito |
 | Motor de automações (`automation_execution_enabled`) | Autorização: a chave vale para todas as organizações |
 | Prospecção por Google Maps com provedor pago | Autorização de gasto para a ação |
