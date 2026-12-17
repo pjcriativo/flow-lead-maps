@@ -67,7 +67,8 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
           p_paused: nextPaused,
         } as never,
       );
-      if (error || !ok) throw error ?? new Error("Não foi possível atualizar o SDR nesta conversa.");
+      if (error || !ok)
+        throw error ?? new Error("Não foi possível atualizar o SDR nesta conversa.");
       setState((prev) => (prev ? { ...prev, aiPaused: nextPaused } : null));
       toast.success(
         nextPaused

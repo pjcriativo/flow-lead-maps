@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  ArrowUp,
   BarChart3,
   Check,
   CheckCheck,
@@ -50,149 +49,6 @@ export interface WaPainelProps {
   onIrParaAutomacao: () => void;
   onIrParaWhatsApp?: () => void;
 }
-
-// Dados oficiais de referência visual aprovada pelo proprietário
-const BENCHMARK_CAMPANHAS = [
-  {
-    id: "camp-1",
-    nome: "Promoção de Outubro",
-    descricao: "Oferta especial para leads qualificados",
-    status: "concluida",
-    enviados: 1248,
-    entregues: 1176,
-    taxaEntrega: 94,
-    respostas: 312,
-    taxaResposta: 25,
-    criada_em: "2024-10-28T14:32:00",
-  },
-  {
-    id: "camp-2",
-    nome: "Novos Produtos",
-    descricao: "Lançamento da nova linha",
-    status: "ativa",
-    enviados: 846,
-    entregues: 812,
-    taxaEntrega: 96,
-    respostas: 201,
-    taxaResposta: 24,
-    criada_em: "2024-10-27T10:15:00",
-  },
-  {
-    id: "camp-3",
-    nome: "Recuperação de Leads",
-    descricao: "Leads inativos (30+ dias)",
-    status: "em_revisao",
-    enviados: 1532,
-    entregues: 0,
-    taxaEntrega: 0,
-    respostas: 0,
-    taxaResposta: 0,
-    criada_em: "2024-10-29T08:00:00",
-  },
-  {
-    id: "camp-4",
-    nome: "Black Friday",
-    descricao: "Campanha especial",
-    status: "rascunho",
-    enviados: 0,
-    entregues: 0,
-    taxaEntrega: 0,
-    respostas: 0,
-    taxaResposta: 0,
-    criada_em: "2024-10-26T16:45:00",
-  },
-];
-
-const BENCHMARK_NUMEROS = [
-  {
-    id: "num-1",
-    nome: "Vendas Principal",
-    numero: "5511987654321",
-    status: "conectado",
-    taxaResposta: 68,
-  },
-  {
-    id: "num-2",
-    nome: "Suporte",
-    numero: "5511976543210",
-    status: "conectado",
-    taxaResposta: 72,
-  },
-  {
-    id: "num-3",
-    nome: "Pós-venda",
-    numero: "5511965432109",
-    status: "conectado",
-    taxaResposta: 61,
-  },
-];
-
-const BENCHMARK_CONVERSAS = [
-  {
-    numero: "5511987654321",
-    nome: "Carla Mendes",
-    avatar:
-      "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80",
-    mensagem: "Olá! Gostaria de saber mais sobre os planos...",
-    isNovo: true,
-    hora: "10:24",
-    naoLidas: 2,
-    lida: false,
-  },
-  {
-    numero: "5511976543210",
-    nome: "Rafael Oliveira",
-    avatar:
-      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80",
-    mensagem: "Vocês têm alguma promoção para este mês?",
-    isNovo: false,
-    hora: "09:18",
-    naoLidas: 1,
-    lida: false,
-  },
-  {
-    numero: "5511965432109",
-    nome: "Juliana Santos",
-    avatar:
-      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
-    mensagem: "Perfeito! muito obrigado pelo retorno!",
-    isNovo: false,
-    hora: "08:56",
-    naoLidas: 0,
-    lida: true,
-  },
-];
-
-const BENCHMARK_ATIVIDADES = [
-  {
-    id: "ativ-1",
-    titulo: 'Campanha "Novos Produtos" iniciada',
-    descricao: "846 mensagens sendo enviadas",
-    hora: "10:15",
-    tipo: "green",
-  },
-  {
-    id: "ativ-2",
-    titulo: "Novo lead convertido",
-    descricao: "João Silva foi adicionado à sua base através do WhatsApp",
-    hora: "09:42",
-    tipo: "green",
-  },
-  {
-    id: "ativ-3",
-    titulo: "Conversa encerrada",
-    descricao: "Atendimento finalizado com Carla Mendes",
-    hora: "09:18",
-    tipo: "blue",
-  },
-  {
-    id: "ativ-4",
-    titulo: "Número reconectado",
-    descricao: "O número Suporte foi reconectado com sucesso",
-    hora: "08:56",
-    tipo: "green",
-  },
-];
 
 function formatarTelefone(telefone?: string | null): string {
   if (!telefone) return "—";
@@ -277,6 +133,8 @@ export function WaPainel({
   const emContingencia = 0;
   const numDesconectados = Math.max(0, numConfigurados - numAtivos);
   const conexoesSaudaveis = numConfigurados > 0 && numDesconectados === 0;
+  const conversasRecentes = (dados?.conversas ?? []).slice(0, 3);
+  const atividadesRecentes = (dados?.atividades ?? []).slice(0, 4);
 
   return (
     <div className="w-full space-y-4 text-home-foreground animate-in fade-in duration-150">
@@ -291,10 +149,6 @@ export function WaPainel({
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/10 text-emerald-400">
               <Phone className="h-4 w-4" />
             </div>
-            <span className="flex items-center gap-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-              <ArrowUp className="h-2.5 w-2.5" />
-              <span>+1</span>
-            </span>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold tracking-tight text-white">{numAtivos}</div>
@@ -311,10 +165,6 @@ export function WaPainel({
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-500/25 bg-blue-500/10 text-blue-400">
               <Users className="h-4 w-4" />
             </div>
-            <span className="flex items-center gap-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-              <ArrowUp className="h-2.5 w-2.5" />
-              <span>+12%</span>
-            </span>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold tracking-tight text-white">{leadsWhatsapp}</div>
@@ -329,10 +179,6 @@ export function WaPainel({
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-purple-500/25 bg-purple-500/10 text-purple-400">
               <Send className="h-4 w-4" />
             </div>
-            <span className="flex items-center gap-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-              <ArrowUp className="h-2.5 w-2.5" />
-              <span>+140%</span>
-            </span>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold tracking-tight text-white">{campanhasEnviadas}</div>
@@ -347,10 +193,6 @@ export function WaPainel({
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/10 text-emerald-400">
               <MessagesSquare className="h-4 w-4" />
             </div>
-            <span className="flex items-center gap-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-              <ArrowUp className="h-2.5 w-2.5" />
-              <span>+28%</span>
-            </span>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold tracking-tight text-white">{conversasAtivas}</div>
@@ -365,10 +207,6 @@ export function WaPainel({
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-orange-500/25 bg-orange-500/10 text-orange-400">
               <BarChart3 className="h-4 w-4" />
             </div>
-            <span className="flex items-center gap-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-              <ArrowUp className="h-2.5 w-2.5" />
-              <span>+12%</span>
-            </span>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold tracking-tight text-white">{taxaResposta}</div>
@@ -383,10 +221,6 @@ export function WaPainel({
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-teal-500/25 bg-teal-500/10 text-teal-400">
               <Database className="h-4 w-4" />
             </div>
-            <span className="flex items-center gap-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-              <ArrowUp className="h-2.5 w-2.5" />
-              <span>+18%</span>
-            </span>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold tracking-tight text-white">{totalLeads}</div>
@@ -662,45 +496,32 @@ export function WaPainel({
                   </button>
                 </div>
 
-                {/* Lista das 3 Conversas Oficiais */}
                 <div className="divide-y divide-white/5">
-                  {BENCHMARK_CONVERSAS.map((conv) => (
+                  {conversasRecentes.length === 0 && (
+                    <p className="py-4 text-[11px] text-home-muted">Nenhuma conversa ainda.</p>
+                  )}
+                  {conversasRecentes.map((conv) => (
                     <div
-                      key={conv.nome}
+                      key={conv.id}
                       onClick={onIrParaConversas}
                       className="group flex cursor-pointer items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02]"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={conv.avatar}
-                          alt={conv.nome}
-                          className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-white/10"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate font-semibold text-white text-xs group-hover:text-home-orange transition-colors">
-                              {conv.nome}
-                            </span>
-                            {conv.isNovo && (
-                              <span className="rounded bg-emerald-500/20 px-1 py-0.2 text-[9px] font-bold text-emerald-400 border border-emerald-500/30">
-                                Novo
-                              </span>
-                            )}
-                          </div>
-                          <p className="truncate text-[11px] text-home-muted max-w-[170px] sm:max-w-[200px]">
-                            {conv.mensagem}
-                          </p>
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-white text-xs group-hover:text-home-orange transition-colors">
+                          {conv.nome_contato || formatarTelefone(conv.numero)}
                         </div>
+                        <p className="truncate text-[11px] text-home-muted max-w-[170px] sm:max-w-[200px]">
+                          {conv.ultima ?? "Sem mensagem de texto"}
+                        </p>
                       </div>
-
                       <div className="flex shrink-0 items-center gap-2 pl-2">
-                        <span className="text-[10px] text-home-muted">{conv.hora}</span>
-                        {conv.naoLidas > 0 ? (
-                          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-home-orange text-[9px] font-bold text-white shadow-[0_0_8px_rgba(255,98,0,0.5)]">
-                            {conv.naoLidas}
+                        <span className="text-[10px] text-home-muted">
+                          {formatarDataHora(conv.ultima_em).hora}
+                        </span>
+                        {conv.nao_lidas > 0 && (
+                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-home-orange px-1 text-[9px] font-bold text-white">
+                            {conv.nao_lidas}
                           </span>
-                        ) : (
-                          <CheckCheck className="h-3.5 w-3.5 text-emerald-400" />
                         )}
                       </div>
                     </div>
@@ -729,7 +550,10 @@ export function WaPainel({
 
                 {/* Linha do Tempo Fiel */}
                 <div className="relative pl-4 space-y-3.5 before:absolute before:bottom-2 before:left-[7px] before:top-2 before:w-[1px] before:bg-white/10">
-                  {BENCHMARK_ATIVIDADES.map((item) => (
+                  {atividadesRecentes.length === 0 && (
+                    <p className="text-[11px] text-home-muted">Nenhuma atividade registrada.</p>
+                  )}
+                  {atividadesRecentes.map((item) => (
                     <div
                       key={item.id}
                       className="relative flex items-start justify-between gap-2 text-xs"
@@ -737,9 +561,11 @@ export function WaPainel({
                       <span
                         className={cn(
                           "absolute -left-4 mt-1.5 h-2 w-2 rounded-full border border-black",
-                          item.tipo === "blue"
-                            ? "bg-blue-400"
-                            : "bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.5)]",
+                          item.cor === "rose"
+                            ? "bg-rose-400"
+                            : item.cor === "blue"
+                              ? "bg-blue-400"
+                              : "bg-emerald-400",
                         )}
                       />
                       <div className="min-w-0 flex-1">
@@ -749,7 +575,7 @@ export function WaPainel({
                         <div className="truncate text-[10px] text-home-muted">{item.descricao}</div>
                       </div>
                       <span className="shrink-0 text-[10px] text-home-muted font-mono">
-                        {item.hora}
+                        {formatarDataHora(item.timestamp).hora}
                       </span>
                     </div>
                   ))}
@@ -770,45 +596,24 @@ export function WaPainel({
                 </div>
                 <div>
                   <span className="inline-flex items-center gap-1.5">
-                    <h3 className="text-sm font-semibold text-white">Sistema saudável</h3>
+                    <h3 className="text-sm font-semibold text-white">
+                      {conexoesSaudaveis ? "Sistema saudável" : "Atenção nas conexões"}
+                    </h3>
                     <AjudaTip id="painel-saude" />
                   </span>
                   <p className="text-[11px] text-home-muted">
-                    Todos os sistemas operando normalmente.
+                    {conexoesSaudaveis
+                      ? "Todos os números responderam à última checagem."
+                      : "Confira a tela Números antes de disparar."}
                   </p>
                 </div>
               </div>
 
               <div className="text-right">
-                <div className="text-base font-bold text-emerald-400">99.9%</div>
-                <div className="text-[10px] text-home-muted">Uptime</div>
-              </div>
-            </div>
-
-            {/* Três Indicadores Operacionais */}
-            <div className="grid grid-cols-3 gap-2 border-t border-white/5 pt-3">
-              <div>
-                <div className="flex items-center gap-1.5 text-[10px] text-home-muted">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  <span>Envio de mensagens</span>
+                <div className="text-base font-bold text-white">
+                  {numAtivos}/{numConfigurados}
                 </div>
-                <div className="text-xs font-semibold mt-0.5 text-emerald-400">Operacional</div>
-              </div>
-
-              <div>
-                <div className="flex items-center gap-1.5 text-[10px] text-home-muted">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  <span>Recebimento de mensagens</span>
-                </div>
-                <div className="text-xs font-semibold mt-0.5 text-emerald-400">Operacional</div>
-              </div>
-
-              <div>
-                <div className="flex items-center gap-1.5 text-[10px] text-home-muted">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  <span>Rotação e contingência</span>
-                </div>
-                <div className="text-xs font-semibold mt-0.5 text-emerald-400">Operacional</div>
+                <div className="text-[10px] text-home-muted">números ativos</div>
               </div>
             </div>
           </div>

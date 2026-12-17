@@ -4,7 +4,6 @@ import {
   BarChart3,
   Bell,
   Bot,
-  Calendar,
   ChevronDown,
   Loader2,
   Megaphone,
@@ -71,7 +70,7 @@ const ABAS: { key: AbaWhatsApp; label: string; icon: ReactNode }[] = [
 
 export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionProps) {
   const [aba, setAba] = useState<AbaWhatsApp>(initialTab);
-  const [conectado, setConectado] = useState<boolean>(true);
+  const [conectado, setConectado] = useState<boolean>(false);
   const [parcial, setParcial] = useState<boolean>(false);
   const [temDisparo, setTemDisparo] = useState(true);
   const [carregandoStatus, setCarregandoStatus] = useState(false);
@@ -103,7 +102,7 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
         setTemDisparo(false);
       }
     } catch {
-      setConectado(true);
+      setConectado(false);
       setParcial(false);
       setTemDisparo(true);
     } finally {
@@ -211,13 +210,6 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
               >
                 <Settings className="h-4 w-4" />
               </button>
-            </div>
-
-            {/* Seletor de Período do Cabeçalho (Fidelidade ao Layout Aprovado) */}
-            <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#161c28]/90 px-3 py-1.5 text-xs font-semibold text-slate-300 shadow-sm">
-              <Calendar className="h-3.5 w-3.5 text-slate-400 mr-0.5" />
-              <span>01/03/2024 - 30/03/2024</span>
-              <ChevronDown className="h-3 w-3 text-slate-400 ml-0.5" />
             </div>
           </div>
         </div>

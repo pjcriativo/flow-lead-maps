@@ -440,11 +440,11 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           setStatusConexaoTeste("Aguardando confirmação de sessão.");
           toast.warning("Sessão em verificação.");
         } else {
-          setStatusConexaoTeste("Instância respondeu normalmente ao teste.");
-          toast.success("Comunicação validada.");
+          setStatusConexaoTeste("Não foi possível confirmar a conexão.");
+          toast.warning("Conexão não confirmada. Tente novamente ou reconecte o número.");
         }
       } else {
-        setStatusConexaoTeste("Instância de demonstração validada.");
+        setStatusConexaoTeste("Escolha um número conectado para verificar.");
       }
     } catch (e) {
       setStatusConexaoTeste("Falha na checagem");
@@ -466,11 +466,10 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
     }
     setEnviandoMensagemTeste(true);
     try {
-      const r = await enviarTesteWhatsapp(
-        numero.replace(/\D/g, ""),
-        TEXTO_TESTE,
-        { instanciaId: instanciaId ?? undefined, iaAssume },
-      );
+      const r = await enviarTesteWhatsapp(numero.replace(/\D/g, ""), TEXTO_TESTE, {
+        instanciaId: instanciaId ?? undefined,
+        iaAssume,
+      });
       if (r.ok) {
         toast.success(`Mensagem de teste enviada para ${finalMascarado(numero)}.`);
       } else {
@@ -861,8 +860,8 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
             O serviço de conexão do WhatsApp não está respondendo agora. Gerar QR Code e parear
-            números deve falhar até ele voltar. Os números já conectados não são afetados por
-            este aviso.
+            números deve falhar até ele voltar. Os números já conectados não são afetados por este
+            aviso.
           </span>
         </div>
       )}

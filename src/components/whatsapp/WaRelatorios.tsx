@@ -77,7 +77,8 @@ export function WaRelatorios({
   const [dados, setDados] = useState<WaRelatoriosData | null>(null);
 
   // Filtros de Relatório
-  const [periodo, setPeriodo] = useState("01/03/2024 - 30/03/2024");
+  // Os relatórios ainda somam todo o histórico: não há filtro por data.
+  const periodo = "Todo o período";
   const [numeroId, setNumeroId] = useState("todos");
   const [tipoOrigem, setTipoOrigem] = useState("todos");
   const [categoria, setCategoria] = useState("todas");
@@ -1109,7 +1110,8 @@ export function WaRelatorios({
                   <input
                     type="text"
                     value={periodo}
-                    onChange={(e) => setPeriodo(e.target.value)}
+                    disabled
+                    title="Filtro por data em breve. Os números somam todo o histórico."
                     className="w-full rounded-xl border border-white/10 bg-[#161c28] pl-9 pr-3 py-2 text-xs font-semibold text-white placeholder-slate-500 focus:border-[#ff6200] focus:outline-none"
                   />
                 </div>

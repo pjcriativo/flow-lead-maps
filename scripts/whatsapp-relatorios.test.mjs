@@ -19,10 +19,11 @@ test("2. Permissões: relatórios e inteligência são acessíveis aos usuários
   assert.ok(code.includes("WaRelatorios"), "Componente WaRelatorios deve existir e ser exportado");
 });
 
-test("3. Filtro de período: suporte a intervalo de datas selecionável", () => {
+test("3. Período: sem filtro por data, a tela diz que soma todo o histórico", () => {
   const code = fs.readFileSync(RELATORIOS_PATH, "utf-8");
   assert.ok(code.includes("periodo"), "Deve gerenciar estado de período");
-  assert.ok(code.includes("01/03/2024 - 30/03/2024"), "Deve possuir período padrão de referência");
+  assert.ok(code.includes("Todo o período"), "Deve declarar o período real");
+  assert.ok(!code.includes("01/03/2024"), "Não deve exibir período fictício");
 });
 
 test("4. Filtro de instância: suporte a seleção de chip individual ou todos os números", () => {

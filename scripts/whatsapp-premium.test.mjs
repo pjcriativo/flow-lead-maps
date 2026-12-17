@@ -93,14 +93,11 @@ test("6. Estado de conexão e CTA: botão para gerenciar números", () => {
 });
 
 // 7. Saúde do WhatsApp
-test("7. Saúde do WhatsApp: indicadores operacionais e uptime", () => {
+test("7. Saúde do WhatsApp: só indicadores medidos, sem uptime inventado", () => {
   assert.match(waPainel, /Sistema saudável/);
-  assert.match(waPainel, /Todos os sistemas operando normalmente/);
-  assert.match(waPainel, /99\.9%/);
-  assert.match(waPainel, /Uptime/);
-  assert.match(waPainel, /Envio de mensagens/);
-  assert.match(waPainel, /Recebimento de mensagens/);
-  assert.match(waPainel, /Rotação e contingência/);
+  assert.match(waPainel, /Atenção nas conexões/);
+  assert.match(waPainel, /números ativos/);
+  assert.doesNotMatch(waPainel, /99\.9%|Uptime/);
 });
 
 // 8. Campanhas recentes
@@ -113,8 +110,7 @@ test("8. Campanhas recentes: tabela com colunas e status homologados da referên
   assert.match(waPainel, /Entregues/);
   assert.match(waPainel, /Respostas/);
   assert.match(waPainel, /Criada em/);
-  assert.match(waPainel, /Promoção de Outubro/);
-  assert.match(waPainel, /Novos Produtos/);
+  assert.doesNotMatch(waPainel, /Promoção de Outubro|Novos Produtos/);
 });
 
 // 9. Números ativos
@@ -124,29 +120,23 @@ test("9. Números ativos: identificação, telefone mascarado, status e taxa de 
   assert.match(waPainel, /formatarTelefone/);
   assert.match(waPainel, /Taxa de resposta/);
   assert.match(waPainel, /Gerenciar/);
-  assert.match(waPainel, /Vendas Principal/);
-  assert.match(waPainel, /Suporte/);
-  assert.match(waPainel, /Pós-venda/);
+  assert.doesNotMatch(waPainel, /Vendas Principal|Pós-venda/);
 });
 
 // 10. Conversas recentes
 test("10. Conversas recentes: exibe remetente, mensagem, hora e badges", () => {
   assert.match(waPainel, /Conversas recentes/);
   assert.match(waPainel, /Suas conversas mais recentes com leads e clientes/);
-  assert.match(waPainel, /Carla Mendes/);
-  assert.match(waPainel, /Rafael Oliveira/);
-  assert.match(waPainel, /Juliana Santos/);
-  assert.match(waPainel, /Novo/);
+  assert.match(waPainel, /dados\?\.conversas/);
+  assert.doesNotMatch(waPainel, /Carla Mendes|Rafael Oliveira|Juliana Santos|unsplash/);
 });
 
 // 11. Atividade recente
 test("11. Atividade recente: timeline ordenada do mais recente para o mais antigo", () => {
   assert.match(waPainel, /Atividade recente/);
   assert.match(waPainel, /Últimas ações realizadas no WhatsApp/);
-  assert.match(waPainel, /Campanha "Novos Produtos" iniciada/);
-  assert.match(waPainel, /Novo lead convertido/);
-  assert.match(waPainel, /Conversa encerrada/);
-  assert.match(waPainel, /Número reconectado/);
+  assert.match(waPainel, /dados\?\.atividades/);
+  assert.doesNotMatch(waPainel, /BENCHMARK|Novo lead convertido/);
 });
 
 // 12. Rotação e contingência
