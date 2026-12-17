@@ -21,7 +21,8 @@ const chip = (overrides: Partial<WaInstanciaAtendimento> = {}): WaInstanciaAtend
 });
 
 test("formats Brazilian numbers with and without the ninth digit", () => {
-  assert.equal(formatarNumeroWhatsapp("554197844716"), "+55 41 9784-4716");
+  assert.equal(formatarNumeroWhatsapp("554197844716"), "+55 41 99784-4716");
+  assert.equal(formatarNumeroWhatsapp("554133224716"), "+55 41 3322-4716");
   assert.equal(formatarNumeroWhatsapp("5541997844716"), "+55 41 99784-4716");
   assert.equal(formatarNumeroWhatsapp("+55 (41) 99784-4716"), "+55 41 99784-4716");
 });
@@ -35,8 +36,8 @@ test("keeps foreign numbers as international digits and rejects unusable values"
 
 test("describes the real linked chip with its number, instance and state", () => {
   assert.deepEqual(descreverChipAtendimento(chip()), {
-    numeroFormatado: "+55 41 9784-4716",
-    rotuloNumero: "+55 41 9784-4716",
+    numeroFormatado: "+55 41 99784-4716",
+    rotuloNumero: "+55 41 99784-4716",
     nomeInstancia: "org-a08485ce-8cc7",
     estado: "conectado",
     estadoRotulo: "Conectado",
@@ -55,7 +56,7 @@ test("a disconnected or pairing chip keeps its number and reports the real state
   );
   assert.equal(
     descreverChipAtendimento(chip({ status: "desconectado" })).numeroFormatado,
-    "+55 41 9784-4716",
+    "+55 41 99784-4716",
   );
 });
 

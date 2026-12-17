@@ -127,9 +127,10 @@ Deno.serve(async (req) => {
           .eq("org_id", context.orgId),
         admin
           .from("wa_mensagens")
-          .select("campanha_id")
+          .select("campanha_id,lead_id")
           .eq("org_id", context.orgId)
-          .eq("direcao", "in"),
+          .eq("direcao", "in")
+          .not("campanha_id", "is", null),
       ]);
       if (campaignError || deliveryError || responseError)
         throw campaignError ?? deliveryError ?? responseError;
@@ -183,6 +184,7 @@ Deno.serve(async (req) => {
             failed,
             uncertain,
             responses: (responses ?? []).length,
+            replied_leads: new Set((responses ?? []).map((r) => r.lead_id).filter(Boolean)).size,
             paused,
           },
           chip_metrics: chipMetrics,

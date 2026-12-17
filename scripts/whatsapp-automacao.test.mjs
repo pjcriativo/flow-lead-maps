@@ -151,7 +151,7 @@ test("14. Arquivamento autorizado: preserva histórico após confirmação expl�
 
 // 15. Ativação bloqueada quando não suportada
 test("15. Ativação bloqueada: exibe os controles independentes de plataforma e organização", () => {
-  assert.match(waAutomacao, /Motor de automações bloqueado operacionalmente/);
+  assert.match(waAutomacao, /Regras desta tela ainda não executam/);
   assert.match(waService, /execução permanece bloqueada pelos controles da plataforma/);
 });
 

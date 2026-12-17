@@ -20,9 +20,12 @@ export type EstadoChipAtendimento =
 
 export const NUMERO_NAO_IDENTIFICADO = "Número de atendimento não identificado";
 
-/** Padrão brasileiro: 554197844716 -> +55 41 9784-4716; 5541997844716 -> +55 41 99784-4716. */
+/** Padrão brasileiro com o 9 do celular: 554197844716 -> +55 41 99784-4716. */
 export function formatarNumeroWhatsapp(value: string | null | undefined): string | null {
-  const digits = String(value ?? "").replace(/\D/g, "");
+  // O WhatsApp entrega alguns celulares sem o 9; quem vai ligar precisa dele. Fixo não muda.
+  const digits = String(value ?? "")
+    .replace(/\D/g, "")
+    .replace(/^55(\d{2})([6-9]\d{7})$/, "55$19$2");
   if (digits.length < 8) return null;
   if (digits.startsWith("55") && (digits.length === 12 || digits.length === 13)) {
     const ddd = digits.slice(2, 4);

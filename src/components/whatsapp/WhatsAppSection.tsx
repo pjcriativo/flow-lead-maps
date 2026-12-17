@@ -32,6 +32,7 @@ import {
   type WaEstatisticas,
   type WaChip,
 } from "@/services/whatsapp";
+import { EVENTO_ABRIR_CONVERSA } from "@/lib/abrir-conversa";
 import { AutomacaoSection } from "@/components/automacao/AutomacaoSection";
 import { ChipsManager } from "./ChipsManager";
 import { WaCampanhas } from "./WaCampanhas";
@@ -70,6 +71,12 @@ const ABAS: { key: AbaWhatsApp; label: string; icon: ReactNode }[] = [
 
 export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionProps) {
   const [aba, setAba] = useState<AbaWhatsApp>(initialTab);
+
+  useEffect(() => {
+    const irParaConversas = () => setAba("conversas");
+    window.addEventListener(EVENTO_ABRIR_CONVERSA, irParaConversas);
+    return () => window.removeEventListener(EVENTO_ABRIR_CONVERSA, irParaConversas);
+  }, []);
   const [conectado, setConectado] = useState<boolean>(false);
   const [parcial, setParcial] = useState<boolean>(false);
   const [temDisparo, setTemDisparo] = useState(true);

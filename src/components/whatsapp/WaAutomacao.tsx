@@ -403,11 +403,12 @@ export function WaAutomacao({
         >
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
           <div>
-            <div className="text-sm font-bold">Motor de automações bloqueado operacionalmente</div>
+            <div className="text-sm font-bold">Regras desta tela ainda não executam</div>
             <p className="mt-1 text-xs text-amber-100/70">
-              Regras podem ser configuradas e simuladas, mas nenhuma ação será executada.
-              Plataforma: {controles.plataformaAtiva ? "liberada" : "desativada"}; organização:{" "}
-              {controles.organizacaoAtiva ? "liberada" : "desativada"}; envios: bloqueados.
+              Você pode configurar e simular. O disparo de campanhas e o atendimento por IA
+              funcionam à parte e não são afetados. Plataforma:{" "}
+              {controles.plataformaAtiva ? "liberada" : "desativada"}; organização:{" "}
+              {controles.organizacaoAtiva ? "liberada" : "desativada"}.
             </p>
           </div>
         </div>

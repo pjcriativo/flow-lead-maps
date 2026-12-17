@@ -80,6 +80,7 @@ import {
   type WaLeadVinculavel,
   type WaScript,
 } from "@/services/whatsapp";
+import { EVENTO_ABRIR_CONVERSA, conversaPedida, limparConversaPedida } from "@/lib/abrir-conversa";
 import { AjudaTip } from "./AjudaTip";
 
 const MAX_FALLBACK_FAILURES = 3;
@@ -442,6 +443,21 @@ export function WaConversas() {
     }
   }, []);
 
+  // Conversa pedida pelo aviso de resposta: abre quando ela aparecer na lista.
+  useEffect(() => {
+    const abrir = () => {
+      const id = conversaPedida();
+      if (id && contatos.some((contato) => contato.id === id)) {
+        limparConversaPedida();
+        setContatoAtivoId(id);
+        setViewMobile("chat");
+      }
+    };
+    abrir();
+    window.addEventListener(EVENTO_ABRIR_CONVERSA, abrir);
+    return () => window.removeEventListener(EVENTO_ABRIR_CONVERSA, abrir);
+  }, [contatos]);
+
   // Carregar KPIs e scripts do banco
   const carregarDadosIniciais = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -467,7 +483,10 @@ export function WaConversas() {
         const mapped = conversationsRes.value.map((conversation: WaConversa): ContatoConversa => ({
           id: conversation.id,
           numero: conversation.numero,
-          nome: conversation.nome_contato || conversation.numero,
+          nome:
+            conversation.nome_contato ||
+            formatarNumeroWhatsapp(conversation.numero) ||
+            conversation.numero,
           avatar: conversation.avatar_url || undefined,
           ultimaMensagem: conversation.ultima || "",
           horario: new Date(conversation.ultima_em).toLocaleTimeString("pt-BR", {
@@ -1201,7 +1220,11 @@ export function WaConversas() {
       if (busca.trim()) {
         const termo = busca.toLowerCase();
         const matchNome = c.nome.toLowerCase().includes(termo);
-        const matchNumero = c.numero.toLowerCase().includes(termo);
+        const digitos = termo.replace(/\D/g, "");
+        const matchNumero =
+          c.numero.toLowerCase().includes(termo) ||
+          (digitos.length > 3 &&
+            String(formatarNumeroWhatsapp(c.numero)).replace(/\D/g, "").includes(digitos));
         const matchEmpresa = c.empresa.toLowerCase().includes(termo);
         const matchMensagem = c.ultimaMensagem.toLowerCase().includes(termo);
         return matchNome || matchNumero || matchEmpresa || matchMensagem;
@@ -1608,7 +1631,9 @@ export function WaConversas() {
                         </div>
                       </div>
                     </div>
-                    <div className="text-xs text-home-muted">{contatoAtivo.numero}</div>
+                    <div className="text-xs text-home-muted">
+                      {formatarNumeroWhatsapp(contatoAtivo.numero) ?? contatoAtivo.numero}
+                    </div>
                     <ChipAtendimentoCabecalho chip={contatoAtivo.chip} />
                     <SdrObserverBadge conversaId={contatoAtivo.id} />
                   </div>
@@ -2076,7 +2101,9 @@ export function WaConversas() {
                     <div className="truncate text-sm font-extrabold text-white">
                       {contatoAtivo.nome}
                     </div>
-                    <div className="truncate text-xs text-home-muted">{contatoAtivo.numero}</div>
+                    <div className="truncate text-xs text-home-muted">
+                      {formatarNumeroWhatsapp(contatoAtivo.numero) ?? contatoAtivo.numero}
+                    </div>
                     <div className="flex items-center gap-1 text-[11px] font-medium text-emerald-400">
                       <SiWhatsapp className="h-3 w-3" />
                       <span>Contato WhatsApp</span>
@@ -2190,7 +2217,7 @@ export function WaConversas() {
                       <Phone className="h-3.5 w-3.5" /> Telefone
                     </span>
                     <span className="flex items-center gap-1 font-semibold text-white">
-                      {contatoAtivo.numero}
+                      {formatarNumeroWhatsapp(contatoAtivo.numero) ?? contatoAtivo.numero}
                       <SiWhatsapp className="h-3 w-3 text-[#22c55e]" />
                     </span>
                   </div>

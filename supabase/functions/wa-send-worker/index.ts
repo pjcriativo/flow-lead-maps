@@ -441,7 +441,8 @@ Deno.serve(async (req) => {
       continue;
     }
 
-    if (escolha.trocou) {
+    // O envio registra o chip que realmente dispara, inclusive quando a lista da campanha o trocou.
+    if (escolha.trocou || escolha.chipId !== delivery.instancia_id) {
       const { data: reassigned } = await admin
         .from("wa_envios")
         .update({ instancia_id: escolha.chipId, updated_at: new Date().toISOString() })
@@ -471,6 +472,7 @@ Deno.serve(async (req) => {
         p_details: { to_instance_id: escolha.chipId, motivo: escolha.motivo },
       });
       summary.rotated++;
+      delivery.instancia_id = escolha.chipId;
     }
 
     const resolvedInstance = await instanciaDaOrgComToken(admin, delivery.org_id, escolha.chipId);
@@ -589,21 +591,50 @@ Deno.serve(async (req) => {
               : {}),
           };
 
-          if (existingConv?.id) {
+          let conversaId = existingConv?.id as string | undefined;
+          if (conversaId) {
             await admin
               .from("wa_conversas")
               .update(convPatch)
-              .eq("id", existingConv.id)
+              .eq("id", conversaId)
               .eq("org_id", delivery.org_id);
           } else {
-            await admin.from("wa_conversas").insert({
+            const { data: nova, error: convError } = await admin
+              .from("wa_conversas")
+              .insert({
+                org_id: delivery.org_id,
+                normalized_phone: phone,
+                remote_contact_id: remoteJid,
+                status: "aberta",
+                origin: "campanha",
+                ...convPatch,
+              })
+              .select("id")
+              .single();
+            if (convError) console.error("wa-send-worker conversation failed", convError.code);
+            conversaId = nova?.id;
+          }
+          // A abordagem inicial fica no histórico da conversa.
+          if (conversaId) {
+            const { error: msgError } = await admin.from("wa_mensagens").insert({
+              user_id: delivery.user_id,
               org_id: delivery.org_id,
-              normalized_phone: phone,
+              instancia_id: escolha.chipId,
+              conversa_id: conversaId,
+              campanha_id: delivery.campanha_id,
+              lead_id: delivery.lead_id,
+              envio_id: delivery.id,
+              numero: phone,
               remote_contact_id: remoteJid,
-              status: "aberta",
-              origin: "campanha",
-              ...convPatch,
+              direcao: "out",
+              tipo: "text",
+              texto: delivery.mensagem,
+              externo_id: providerMessageId,
+              status: "sent",
+              lida: true,
+              criado_em: now,
             });
+            if (msgError) console.error("wa-send-worker message record failed", msgError.code);
           }
         } catch (syncErr) {
           console.error("wa-send-worker post-send CRM/AI sync warning", syncErr);

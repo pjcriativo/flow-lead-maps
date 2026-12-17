@@ -61,6 +61,6 @@ test("imagem do evento vira descrição; falha devolve o motivo", async () => {
 test("o vendedor é avisado no sim e no não, e 'responded' não joga o cartão para Negociação", () => {
   const sdr = readFileSync("supabase/functions/wa-ai-sdr/index.ts", "utf-8");
   assert.match(sdr, /await avisarVendedor\("recusou", /);
-  assert.match(sdr, /isFirstLeadReply \|\| recusouAgora/);
-  assert.match(sdr, /\["meeting", "proposta_enviada", "lost"\]/);
+  assert.match(sdr, /else if \(isFirstLeadReply\) await avisarVendedor\("respondeu"/);
+  assert.match(sdr, /recusouAgora \? "lost" : aceitouAgora \? "meeting" : null/);
 });

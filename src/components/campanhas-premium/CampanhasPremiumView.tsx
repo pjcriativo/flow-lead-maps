@@ -116,11 +116,7 @@ export function CampanhasPremiumView({
         niche: c.list_name ?? "Lista não informada",
         channel: c.canal,
         channelLabel:
-          c.canal === "whatsapp"
-            ? c.ai_auto_reply
-              ? "WhatsApp · IA"
-              : "WhatsApp"
-            : "E-mail",
+          c.canal === "whatsapp" ? (c.ai_auto_reply ? "WhatsApp · IA" : "WhatsApp") : "E-mail",
         leadsCount: c.total,
         etapa:
           c.enviado > 0
@@ -222,10 +218,7 @@ export function CampanhasPremiumView({
       : campanhasList.filter((c) => c.channel === channelFilter);
 
   useEffect(() => {
-    if (
-      selectedCampanha &&
-      !filteredCampanhasList.some((c) => c.id === selectedCampanha.id)
-    ) {
+    if (selectedCampanha && !filteredCampanhasList.some((c) => c.id === selectedCampanha.id)) {
       setSelectedCampanha(filteredCampanhasList[0] ?? null);
     } else if (!selectedCampanha && filteredCampanhasList.length > 0) {
       setSelectedCampanha(filteredCampanhasList[0]);
@@ -651,13 +644,16 @@ export function CampanhasPremiumView({
         }}
       />
 
-      <AiWhatsAppCampaignDialog
-        open={isAiModalOpen}
-        onClose={() => setIsAiModalOpen(false)}
-        onCreated={() => {
-          carregarDadosReais();
-        }}
-      />
+      {/* Desmontado ao fechar: a configuração de uma campanha não passa para a próxima. */}
+      {isAiModalOpen && (
+        <AiWhatsAppCampaignDialog
+          open
+          onClose={() => setIsAiModalOpen(false)}
+          onCreated={() => {
+            carregarDadosReais();
+          }}
+        />
+      )}
     </div>
   );
 }

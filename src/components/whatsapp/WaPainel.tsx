@@ -52,7 +52,7 @@ export interface WaPainelProps {
 
 function formatarTelefone(telefone?: string | null): string {
   if (!telefone) return "—";
-  const limpo = telefone.replace(/\D/g, "");
+  const limpo = telefone.replace(/\D/g, "").replace(/^55(\d{2})([6-9]\d{7})$/, "55$19$2");
   if (limpo.length === 13) {
     return `+${limpo.slice(0, 2)} ${limpo.slice(2, 4)} ${limpo.slice(4, 9)}-${limpo.slice(9)}`;
   }
@@ -127,7 +127,6 @@ export function WaPainel({
           nome: ch.nome,
           numero: ch.numero,
           status: ch.operational_health === "healthy" ? "conectado" : "desconectado",
-          taxaResposta: 0,
         }))
       : [];
   const emContingencia = 0;
@@ -666,15 +665,15 @@ export function WaPainel({
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                      Ativo
+                    <span
+                      className={
+                        chip.status === "conectado"
+                          ? "inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400"
+                          : "inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300"
+                      }
+                    >
+                      {chip.status === "conectado" ? "Ativo" : "Desconectado"}
                     </span>
-
-                    <div className="text-right">
-                      <div className="text-xs font-bold text-white">{chip.taxaResposta}%</div>
-                      <div className="text-[9px] text-home-muted">Taxa de resposta</div>
-                    </div>
 
                     <button
                       type="button"

@@ -32,6 +32,7 @@ import { MinhasListasSection } from "@/components/leads/MinhasListasSection";
 import { ListasPremiumView } from "@/components/listas-premium/ListasPremiumView";
 import { PublicarSection } from "@/components/publicar/PublicarSection";
 import { WhatsAppSection } from "@/components/whatsapp/WhatsAppSection";
+import { WaAvisoResposta } from "@/components/whatsapp/WaAvisoResposta";
 import { CampanhasSection } from "@/components/campanhas/CampanhasSection";
 import {
   CampanhasPremiumView,
@@ -286,6 +287,7 @@ function Dashboard() {
           : "bg-background text-foreground",
       )}
     >
+      <WaAvisoResposta />
       {section !== "instagram" ? (
         <DashboardSidebar
           activeSection={section}

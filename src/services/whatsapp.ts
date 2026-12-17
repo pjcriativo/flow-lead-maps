@@ -565,7 +565,8 @@ export function salvarMetaChipWa(
 }
 
 export function formatarNumeroWhatsapp(numero: string): string {
-  const digits = numero.replace(/\D/g, "");
+  // Celular brasileiro que o WhatsApp entrega sem o 9 é exibido completo.
+  const digits = numero.replace(/\D/g, "").replace(/^55(\d{2})([6-9]\d{7})$/, "55$19$2");
   if (digits.length === 13 && digits.startsWith("55")) {
     return `+55 (${digits.slice(2, 4)}) ${digits.slice(4, 9)}-${digits.slice(9)}`;
   }
@@ -1372,6 +1373,7 @@ export type WaCampaignEngineSnapshot = {
     failed: number;
     uncertain: number;
     responses: number;
+    repliedLeads: number;
     paused: number;
   };
 };
@@ -1451,6 +1453,7 @@ export async function consultarMotorCampanhasWa(): Promise<WaCampaignEngineSnaps
       failed: Number(metrics.failed ?? 0),
       uncertain: Number(metrics.uncertain ?? 0),
       responses: Number(metrics.responses ?? 0),
+      repliedLeads: Number(metrics.replied_leads ?? 0),
       paused: Number(metrics.paused ?? 0),
     },
   };
@@ -1563,7 +1566,12 @@ export async function obterKpisCampanhasWa(): Promise<WaCampanhasKpis> {
     const mensagensEnviadas = snapshot.metrics.sent;
     const entregues = snapshot.metrics.delivered;
     const respostas = snapshot.metrics.responses;
-    const leadsGerados = 0;
+    // Lead gerado = contato de campanha que respondeu (conta uma vez só).
+    const leadsGerados = snapshot.metrics.repliedLeads;
+    const taxaPorContato =
+      mensagensEnviadas > 0
+        ? Math.min(100, Math.round((leadsGerados / mensagensEnviadas) * 1000) / 10)
+        : 0;
     const vendasAtribuidas = 0;
 
     return {
@@ -1573,10 +1581,9 @@ export async function obterKpisCampanhasWa(): Promise<WaCampanhasKpis> {
       taxaEntrega:
         mensagensEnviadas > 0 ? Math.round((entregues / mensagensEnviadas) * 1000) / 10 : 0,
       respostas,
-      taxaResposta:
-        mensagensEnviadas > 0 ? Math.round((respostas / mensagensEnviadas) * 1000) / 10 : 0,
+      taxaResposta: taxaPorContato,
       leadsGerados,
-      taxaLeads: 0,
+      taxaLeads: taxaPorContato,
       vendasAtribuidas,
     };
   } catch (error) {
@@ -1961,7 +1968,7 @@ export async function obterDadosPainelWa(): Promise<WaPainelData> {
         .limit(2000),
       supabase
         .from("wa_mensagens")
-        .select("id, numero, nome_contato, direcao, texto, criado_em, lida")
+        .select("id, numero, nome_contato, direcao, texto, criado_em, lida, campanha_id, lead_id")
         .eq("org_id", context.orgId)
         .order("criado_em", { ascending: false })
         .limit(500),
@@ -2011,8 +2018,11 @@ export async function obterDadosPainelWa(): Promise<WaPainelData> {
     const enviados = enviosPorCampanha.get(c.id) ?? 0;
     const entregues = entreguesPorCampanha.get(c.id) ?? 0;
     const taxaEntrega = enviados > 0 ? Math.round((entregues / enviados) * 1000) / 10 : 0;
-    const respostas = 0;
-    const taxaResposta = 0;
+    const recebidasDaCampanha = rawMsgs.filter((m) => m.direcao === "in" && m.campanha_id === c.id);
+    const respostas = recebidasDaCampanha.length;
+    const responderam = new Set(recebidasDaCampanha.map((m) => m.lead_id).filter(Boolean)).size;
+    const taxaResposta =
+      enviados > 0 ? Math.min(100, Math.round((responderam / enviados) * 1000) / 10) : 0;
     const listName =
       c.lead_lists && typeof c.lead_lists === "object" && "name" in c.lead_lists
         ? (c.lead_lists as { name: string }).name
@@ -3805,7 +3815,7 @@ export async function obterDadosRelatoriosWa(
       .limit(5000),
     supabase
       .from("wa_mensagens")
-      .select("id, instancia_id, lead_id, direcao, criado_em, texto")
+      .select("id, instancia_id, lead_id, campanha_id, direcao, criado_em, texto")
       .eq("org_id", context.orgId)
       .order("criado_em", { ascending: true })
       .limit(5000),
@@ -3823,7 +3833,8 @@ export async function obterDadosRelatoriosWa(
   const mensagens = (mensagensRes.data ?? []).filter(
     (row) => !selectedInstance || row.instancia_id === selectedInstance,
   );
-  const recebidas = mensagens.filter((row) => row.direcao === "in");
+  // Só resposta de campanha: conversa solta ou entre chips próprios não é resultado.
+  const recebidas = mensagens.filter((row) => row.direcao === "in" && row.campanha_id);
   const leadIds = new Set(recebidas.map((row) => row.lead_id).filter(Boolean));
   const campaignIds = new Set(envios.map((row) => row.campanha_id).filter(Boolean));
   const vendasAtribuidas = (propostasRes.data ?? [])

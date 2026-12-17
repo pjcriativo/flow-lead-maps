@@ -15,6 +15,12 @@ import {
   type UsoTokens,
 } from "../_shared/ia-precos.ts";
 import { pedidoDeSaida } from "../_shared/wa-recusa.ts";
+import {
+  MAX_PERGUNTAS,
+  REGRAS_SDR_DIRETO,
+  perguntasFeitas,
+  semPerguntas,
+} from "../_shared/wa-sdr-direto.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
 
 type SdrResult = {
@@ -23,6 +29,11 @@ type SdrResult = {
   reason: string;
   handoff_human?: boolean;
 };
+
+// Celular brasileiro salvo sem o 9 aparece completo para quem vai ligar.
+function comNono(telefone: string): string {
+  return telefone.replace(/^55(\d{2})([6-9]\d{7})$/, "55$19$2");
+}
 
 function sanitizeSnippet(text: string, max = 140): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -76,7 +87,10 @@ async function generateSdrReply(
   const openaiKey = cfg.chaves.openai;
   const geminiKey = await resolverChave(admin, "GEMINI_API_KEY");
 
+  const limiteAtingido = perguntasFeitas(params.history) >= MAX_PERGUNTAS;
   const instruction = `${params.systemPrompt}
+
+${REGRAS_SDR_DIRETO}${limiteAtingido ? "\nVocê já fez todas as perguntas: não pergunte mais nada." : ""}
 
 Contexto do lead:
 ${params.leadContext}
@@ -325,7 +339,10 @@ Deno.serve(
 
     const isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
     // Aviso ao vendedor, registrado na conversa (enviado ou não).
-    const avisarVendedor = async (resultado: "respondeu" | "recusou", motivo?: string) => {
+    const avisarVendedor = async (
+      resultado: "respondeu" | "aceitou" | "recusou",
+      motivo?: string,
+    ) => {
       let situacao = "nenhum vendedor com WhatsApp de alerta configurado";
       try {
         const sdrCfg = (campanha?.sdr_config ?? {}) as Record<string, unknown>;
@@ -367,12 +384,18 @@ Deno.serve(
           if (senderResolved?.token) {
             const recusou = resultado === "recusou";
             const alertText = [
-              recusou ? "🚫 *Contato disse não no WhatsApp*" : "🔔 *Lead respondeu no WhatsApp!*",
+              recusou
+                ? "🚫 *Contato disse não no WhatsApp*"
+                : resultado === "aceitou"
+                  ? "✅ *Pediu proposta ou atendimento: assuma a conversa*"
+                  : "🔔 *Lead respondeu no WhatsApp!*",
               `• *Empresa:* ${lead?.business_name ?? conversa.contact_name ?? "Contato"}`,
-              `• *WhatsApp:* ${conversa.normalized_phone}`,
+              `• *WhatsApp:* ${comNono(String(conversa.normalized_phone ?? ""))}`,
               inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
               motivo ? `• *Resumo:* ${sanitizeSnippet(motivo, 160)}` : null,
-              lead?.id ? `• *Pipeline:* ${recusou ? "Não qualificado" : "Qualificação"}` : null,
+              lead?.id
+                ? `• *Pipeline:* ${recusou ? "Não qualificado" : resultado === "aceitou" ? "Negociação" : "Qualificação"}`
+                : null,
               `• *Abrir:* https://business.flowgenius.com.br/dashboard`,
             ]
               .filter(Boolean)
@@ -496,27 +519,53 @@ Deno.serve(
       : `Contato: ${conversa.contact_name ?? conversa.normalized_phone}`;
 
     const ia: Parameters<typeof generateSdrReply>[2] = { provedor: "frase_padrao", falhas: [] };
-    const decision = await generateSdrReply(admin, { systemPrompt, leadContext, history }, ia);
+    // Já avisamos o vendedor de um aceite nesta conversa? Então não confirma nem avisa de novo.
+    const { data: aceites } = await admin
+      .from("wa_conversa_notas")
+      .select("id")
+      .eq("conversa_id", conversa.id)
+      .eq("org_id", orgId)
+      .like("body", "[Alerta ao vendedor] aceitou%")
+      .limit(1);
+    const jaAceitou = (aceites?.length ?? 0) > 0;
+    const decision = await generateSdrReply(
+      admin,
+      {
+        systemPrompt: jaAceitou
+          ? `${systemPrompt}\nO vendedor já foi avisado do pedido desta pessoa. Responda só o que ela perguntar, sem repetir a confirmação.`
+          : systemPrompt,
+        leadContext,
+        history,
+      },
+      ia,
+    );
     if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
+    if (perguntasFeitas(history) >= MAX_PERGUNTAS) decision.reply = semPerguntas(decision.reply);
 
-    // "responded" mantém o cartão em Qualificação; só avanço real ou recusa o move.
+    // "responded" mantém o cartão em Qualificação; só aceite ou recusa o move.
     const recusouAgora = decision.stage === "lost" && lead?.status !== "lost";
-    if (
-      lead?.id &&
-      decision.stage !== initialReplyStage &&
-      ["meeting", "proposta_enviada", "lost"].includes(decision.stage)
-    ) {
+    // Aceite: pediu proposta, ligação, reunião ou atendimento. A frase de reserva não conta.
+    const aceitouAgora =
+      !jaAceitou &&
+      ia.provedor !== "frase_padrao" &&
+      decision.stage !== "lost" &&
+      (Boolean(decision.handoff_human) ||
+        decision.stage === "meeting" ||
+        decision.stage === "proposta_enviada");
+    // Nada foi enviado ainda como proposta: o aceite vai para Negociação.
+    const novaEtapa = recusouAgora ? "lost" : aceitouAgora ? "meeting" : null;
+    if (lead?.id && novaEtapa && lead.status !== novaEtapa && lead.status !== "won") {
       await admin.rpc("wa_ai_move_lead_kanban", {
         p_org: orgId,
         p_lead_id: lead.id,
-        p_status: decision.stage,
+        p_status: novaEtapa,
         p_conversa_id: conversa.id,
         p_nota: decision.reason,
       });
     }
-    if (isFirstLeadReply || recusouAgora) {
-      await avisarVendedor(recusouAgora ? "recusou" : "respondeu", decision.reason);
-    }
+    if (recusouAgora) await avisarVendedor("recusou", decision.reason);
+    else if (aceitouAgora) await avisarVendedor("aceitou", decision.reason);
+    else if (isFirstLeadReply) await avisarVendedor("respondeu", decision.reason);
 
     // 4) Seleciona o chip da conversa (ou faz rodízio se indisponível) e envia
     let chipId = conversa.instancia_id as string | null;
