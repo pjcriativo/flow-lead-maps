@@ -44,6 +44,15 @@ function parseJsonFromLlm(raw: string): SdrResult | null {
   }
 }
 
+/** Motivo curto devolvido pelo provedor (ex.: sem crédito), com qualquer chave mascarada. */
+async function motivoDaFalha(resp: Response): Promise<string> {
+  const corpo = await resp.json().catch(() => null);
+  const erro = corpo?.error;
+  return String(erro?.code ?? erro?.message ?? erro?.type ?? "sem_detalhe")
+    .replace(/(sk-|AIza)[^\s"']+/g, "<chave>")
+    .slice(0, 160);
+}
+
 async function generateSdrReply(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   admin: any,
@@ -52,6 +61,8 @@ async function generateSdrReply(
     leadContext: string;
     history: Array<{ role: "user" | "assistant"; content: string }>;
   },
+  // Quem respondeu e o que falhou (provedor + status HTTP, nunca chave ou corpo).
+  diagnostico: { provedor: string; falhas: string[] },
 ): Promise<SdrResult> {
   const anthropicKey = await resolverChave(admin, "ANTHROPIC_API_KEY");
   const openaiKey = await resolverChave(admin, "OPENAI_API_KEY");
@@ -80,7 +91,7 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify({
-          model: "claude-3-5-haiku-latest",
+          model: "claude-haiku-4-5",
           max_tokens: 350,
           system: instruction,
           messages: params.history.length > 0
@@ -92,7 +103,13 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
         const data = await resp.json();
         const text = data?.content?.[0]?.text ?? "";
         const parsed = parseJsonFromLlm(text);
-        if (parsed) return parsed;
+        if (parsed) {
+          diagnostico.provedor = "anthropic";
+          return parsed;
+        }
+        diagnostico.falhas.push("anthropic:resposta_invalida");
+      } else {
+        diagnostico.falhas.push(`anthropic:http_${resp.status}:${await motivoDaFalha(resp)}`);
       }
     } catch {
       /* fallback below */
@@ -123,7 +140,13 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
         const data = await resp.json();
         const text = data?.choices?.[0]?.message?.content ?? "";
         const parsed = parseJsonFromLlm(text);
-        if (parsed) return parsed;
+        if (parsed) {
+          diagnostico.provedor = "openai";
+          return parsed;
+        }
+        diagnostico.falhas.push("openai:resposta_invalida");
+      } else {
+        diagnostico.falhas.push(`openai:http_${resp.status}:${await motivoDaFalha(resp)}`);
       }
     } catch {
       /* fallback below */
@@ -149,7 +172,13 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
         const data = await resp.json();
         const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
         const parsed = parseJsonFromLlm(text);
-        if (parsed) return parsed;
+        if (parsed) {
+          diagnostico.provedor = "gemini";
+          return parsed;
+        }
+        diagnostico.falhas.push("gemini:resposta_invalida");
+      } else {
+        diagnostico.falhas.push(`gemini:http_${resp.status}:${await motivoDaFalha(resp)}`);
       }
     } catch {
       /* fallback below */
@@ -421,11 +450,13 @@ Deno.serve(
       ? `Empresa: ${lead.business_name ?? conversa.contact_name ?? "Empresa"} | Contato: ${lead.owner_name ?? conversa.contact_name ?? "Não informado"} | Nicho: ${lead.category ?? "Não informado"} | Cidade: ${lead.city ?? ""}/${lead.state ?? ""}`
       : `Contato: ${conversa.contact_name ?? conversa.normalized_phone}`;
 
-    const decision = await generateSdrReply(admin, {
-      systemPrompt,
-      leadContext,
-      history,
-    });
+    const ia = { provedor: "frase_padrao", falhas: [] as string[] };
+    const decision = await generateSdrReply(
+      admin,
+      { systemPrompt, leadContext, history },
+      ia,
+    );
+    if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
 
     // 4) Seleciona o chip da conversa (ou faz rodízio se indisponível) e envia
     let chipId = conversa.instancia_id as string | null;
@@ -511,6 +542,7 @@ Deno.serve(
         conversation_id: conversa.id,
         stage: decision.stage,
         handoff_human: Boolean(decision.handoff_human),
+        ia,
       },
       200,
       req,
