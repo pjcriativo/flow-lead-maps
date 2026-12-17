@@ -1055,6 +1055,9 @@ export async function instanciaDaOrgComToken(
   verificarRemoto = false,
 ): Promise<WaInstanciaOrg | null> {
   if (!id) return null;
+  // Quem busca o chip vai falar com a Evolution em seguida. A URL e a chave ficam no cofre
+  // (config_chaves); sem carregá-las aqui, funções como wa-ai-sdr quebravam ao enviar.
+  await inicializarCofreWa(admin);
   const { data: row } = await admin
     .from("wa_instancias")
     .select("id, org_id, nome, numero, status, funcao")
