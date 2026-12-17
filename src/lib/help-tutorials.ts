@@ -35,7 +35,8 @@ export const HELP_TUTORIALS = {
       "Na aba 'Puxar Lista Interna': escolha uma lista existente (ex: DENTISTA EM CURITIBA) para filtrar ou copiar os leads com opt-in.",
       "Mantenha o opt-in WhatsApp marcado se os contatos tiverem autorização para receber mensagens.",
     ],
-    atencao: "Se usar CSV, a primeira linha precisa ser o cabeçalho das colunas (ex: Empresa;WhatsApp;E-mail).",
+    atencao:
+      "Se usar CSV, a primeira linha precisa ser o cabeçalho das colunas (ex: Empresa;WhatsApp;E-mail).",
   },
   leads_disparo_lote: {
     titulo: "Disparo WhatsApp com Rodízio",
@@ -130,9 +131,9 @@ export const HELP_TUTORIALS = {
   sdr_autonomo: {
     titulo: "Ative o SDR Autônomo",
     comoFunciona:
-      "O SDR Autônomo faz a prospecção, envia a abordagem inicial pelo rodízio de chips, responde o lead e conduz toda a qualificação automaticamente.",
+      "O SDR Autônomo envia a abordagem pelo rodízio de chips a quem autorizou receber, responde o lead e conduz a qualificação.",
     comoConfigurar: [
-      "Ative o botão 'Ativar' e clique em 'Configurar SDR & Timer' para definir tom de voz, oferta e roteiro.",
+      "Em Campanhas, clique em 'Configurar SDR, Timer & Vendedores' para definir tom de voz, oferta e roteiro.",
       "Quando o lead responder, ele entra automaticamente em 'Qualificação' no Kanban.",
       "O vendedor recebe um aviso no WhatsApp e acompanha em modo observador — entrando só se quiser assumir.",
     ],

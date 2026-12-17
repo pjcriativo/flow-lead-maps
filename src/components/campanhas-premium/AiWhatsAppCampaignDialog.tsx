@@ -13,6 +13,7 @@ import {
   launchAiWhatsAppCampaign,
 } from "@/lib/ai-prospeccao";
 import type { CampanhaDoAgente } from "@/lib/wa-agentes";
+import { consultarElegibilidadeCampanhaWa } from "@/services/whatsapp";
 import { HelpTip } from "@/components/ui/help-tip";
 import { SdrAutonomoConfigModal, type SdrModalState } from "./SdrAutonomoConfigModal";
 
@@ -40,9 +41,12 @@ export function AiWhatsAppCampaignDialog({
   const [sourceMode, setSourceMode] = useState<"google_maps" | "existing_list">("existing_list");
   const [lists, setLists] = useState<LeadListOption[]>([]);
   const [selectedListId, setSelectedListId] = useState("");
-  // Contatos com telefone da lista escolhida; null enquanto conta.
-  const [contacts, setContacts] = useState<{ listId: string; total: number } | null>(null);
-  const [mapsListId, setMapsListId] = useState("");
+  // Contatos autorizados da lista escolhida; null enquanto conta.
+  const [contacts, setContacts] = useState<{
+    listId: string;
+    total: number;
+    autorizados: number;
+  } | null>(null);
   const [nicho, setNicho] = useState("");
   const [cidade, setCidade] = useState("");
   const [uf, setUf] = useState("");
@@ -89,18 +93,14 @@ export function AiWhatsAppCampaignDialog({
     if (!open || !selectedListId) return;
     let active = true;
     setContacts(null);
-    (async () => {
-      const org = await getActiveOrganizationContext();
-      const { count, error } = await supabase
-        .from("leads")
-        .select("id", { count: "exact", head: true })
-        .eq("org_id", org.orgId)
-        .eq("list_id", selectedListId)
-        .or("whatsapp.not.is.null,phone.not.is.null");
-      if (!active) return;
-      if (error) toast.error("Não foi possível contar os contatos da lista.");
-      else setContacts({ listId: selectedListId, total: count ?? 0 });
-    })();
+    consultarElegibilidadeCampanhaWa(selectedListId)
+      .then((r) => {
+        if (active)
+          setContacts({ listId: selectedListId, total: r.total, autorizados: r.eligible });
+      })
+      .catch(() => {
+        if (active) toast.error("Não foi possível conferir os contatos da lista.");
+      });
     return () => {
       active = false;
     };
@@ -108,7 +108,8 @@ export function AiWhatsAppCampaignDialog({
 
   if (!open) return null;
 
-  const total = contacts && contacts.listId === selectedListId ? contacts.total : null;
+  const atual = contacts?.listId === selectedListId ? contacts : null;
+  const total = atual ? atual.autorizados : null;
   const canLaunch = sourceMode === "google_maps" || (total ?? 0) > 0;
 
   const handleLaunch = async () => {
@@ -167,16 +168,15 @@ export function AiWhatsAppCampaignDialog({
         // Só cria a lista. O disparo é um segundo clique, depois da conferência.
         setLists((atual) => [{ id: lista.id, name: listName }, ...atual]);
         setSelectedListId(lista.id);
-        setMapsListId(lista.id);
         setSourceMode("existing_list");
         toast.success(
-          `${foundIds.length} empresa(s) na lista "${listName}". Confira e confirme o disparo.`,
+          `${foundIds.length} empresa(s) na lista "${listName}". Elas ainda não autorizaram receber mensagens.`,
         );
         return;
       }
 
       if (!selectedListId || !total) {
-        toast.error("Selecione uma lista com contatos.");
+        toast.error("Selecione uma lista com contatos autorizados.");
         return;
       }
       const chosen = lists.find((l) => l.id === selectedListId);
@@ -194,9 +194,6 @@ export function AiWhatsAppCampaignDialog({
         sdrConfig: sdrModalState.sdrConfig,
         sendWindowStart: sdrModalState.sendWindowStart,
         sendWindowEnd: sdrModalState.sendWindowEnd,
-        grantOptIn: true,
-        consentSource:
-          selectedListId === mapsListId ? "prospeccao_ia_google_maps" : "prospeccao_ia_lista",
       });
 
       toast.success(
@@ -228,8 +225,8 @@ export function AiWhatsAppCampaignDialog({
                 <HelpTip id="sdr_autonomo" />
               </div>
               <p className="text-xs text-slate-400">
-                A busca no Maps só monta a lista. O disparo começa depois da sua confirmação; quem
-                responder é atendido pelo SDR e o vendedor é avisado.
+                A busca no Maps só monta a lista. O disparo vai apenas para quem autorizou e começa
+                depois da sua confirmação; quem responder é atendido pelo SDR.
               </p>
             </div>
           </div>
@@ -329,9 +326,9 @@ export function AiWhatsAppCampaignDialog({
               </select>
               {selectedListId && (
                 <p className="mt-1.5 text-xs text-slate-400">
-                  {total === null
-                    ? "Contando contatos..."
-                    : `${total} contato(s) com telefone nesta lista. Ao disparar, eles ficam registrados como autorizados a receber sua mensagem.`}
+                  {atual === null
+                    ? "Conferindo autorizações..."
+                    : `${atual.autorizados} de ${atual.total} contato(s) autorizaram receber mensagens. Quem não autorizou fica de fora; contato vindo do Maps não conta como autorização.`}
                 </p>
               )}
             </div>

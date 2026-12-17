@@ -35,3 +35,23 @@ test("o motivo devolvido pela Edge chega à tela no lugar do erro genérico", as
   assert.equal(await mensagemDaEdge(falha("<html>"), "padrão"), "padrão");
   assert.equal(await mensagemDaEdge(new Error("rede"), "padrão"), "padrão");
 });
+
+test("nenhum disparo concede autorização sozinho", () => {
+  const src = new URL("../../../src/", import.meta.url);
+  const ler = (caminho: string) => readFileSync(new URL(caminho, src), "utf8");
+  for (const arquivo of [
+    "lib/ai-prospeccao.ts",
+    "components/campanhas-premium/AiWhatsAppCampaignDialog.tsx",
+    "components/google-maps-premium/GoogleMapsPremiumView.tsx",
+  ]) {
+    assert.doesNotMatch(ler(arquivo), /wa_grant_prospeccao_optin|whatsapp_opt_in|grantOptIn/);
+  }
+  for (const arquivo of [
+    "components/whatsapp/WaCampanhas.tsx",
+    "components/leads-premium/LeadBulkMessageDialog.tsx",
+    "components/leads-premium/LeadImportDialog.tsx",
+  ]) {
+    assert.match(ler(arquivo), /foiColetado\(l\)/);
+  }
+  assert.doesNotMatch(ler("components/leads-premium/LeadFormDialog.tsx"), /whatsappOptIn: true/);
+});

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { foiColetado } from "@/lib/wa-consentimento";
 import { AlertTriangle, CheckCircle2, Loader2, Send, Smartphone } from "lucide-react";
 import { HelpTip } from "@/components/ui/help-tip";
 import { toast } from "sonner";
@@ -43,7 +44,7 @@ export function LeadBulkMessageDialog({
   const [chips, setChips] = useState<WaChip[]>([]);
   const [campaignName, setCampaignName] = useState("");
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
-  const [confirmOptIn, setConfirmOptIn] = useState(true);
+  const [confirmOptIn, setConfirmOptIn] = useState(false);
   const [releaseNow, setReleaseNow] = useState(true);
   const [releaseReason, setReleaseReason] = useState(DEFAULT_REASON);
 
@@ -58,7 +59,7 @@ export function LeadBulkMessageDialog({
     });
     setCampaignName(`Disparo Leads - ${nowLabel}`);
     setMessage(DEFAULT_MESSAGE);
-    setConfirmOptIn(true);
+    setConfirmOptIn(false);
     setReleaseNow(true);
     setReleaseReason(DEFAULT_REASON);
     setLoading(true);
@@ -85,6 +86,7 @@ export function LeadBulkMessageDialog({
   const stats = useMemo(() => {
     let withPhone = 0;
     let missingOptIn = 0;
+    let confirmaveis = 0;
     let optedOut = 0;
     for (const lead of leads) {
       const digits = String(lead.whatsapp ?? lead.phone ?? "").replace(/\D/g, "");
@@ -99,6 +101,7 @@ export function LeadBulkMessageDialog({
           !String(lead.whatsapp_consent_purpose ?? "").trim()
         ) {
           missingOptIn++;
+          if (!foiColetado(lead)) confirmaveis++;
         }
       }
     }
@@ -107,15 +110,14 @@ export function LeadBulkMessageDialog({
       withPhone,
       withoutPhone: Math.max(0, leads.length - withPhone),
       missingOptIn,
+      confirmaveis,
       optedOut,
     };
   }, [leads]);
 
   const connectedDispatchChips = useMemo(
     () =>
-      chips.filter(
-        (c) => c.funcao === "disparo" && c.status === "conectado" && Boolean(c.numero),
-      ),
+      chips.filter((c) => c.funcao === "disparo" && c.status === "conectado" && Boolean(c.numero)),
     [chips],
   );
 
@@ -147,7 +149,7 @@ export function LeadBulkMessageDialog({
     try {
       const context = await getLeadWorkspaceContext();
 
-      if (confirmOptIn && stats.missingOptIn > 0) {
+      if (confirmOptIn && stats.confirmaveis > 0) {
         const idsToOptIn = leads
           .filter((l) => {
             const digits = String(l.whatsapp ?? l.phone ?? "").replace(/\D/g, "");
@@ -156,7 +158,8 @@ export function LeadBulkMessageDialog({
               digits.length <= 15 &&
               !/^0+$/.test(digits) &&
               !l.whatsapp_opt_out &&
-              !l.whatsapp_opt_in
+              !l.whatsapp_opt_in &&
+              !foiColetado(l)
             );
           })
           .map((l) => l.id);
@@ -190,7 +193,8 @@ export function LeadBulkMessageDialog({
         })
         .select("id")
         .single();
-      if (listError || !createdList) throw listError ?? new Error("Falha ao criar lista do disparo.");
+      if (listError || !createdList)
+        throw listError ?? new Error("Falha ao criar lista do disparo.");
 
       await adicionarLeadsALista(
         createdList.id,
@@ -219,9 +223,7 @@ export function LeadBulkMessageDialog({
           }.`,
         );
       } else {
-        toast.success(
-          `Campanha preparada: ${prep.queued} na fila, ${prep.blocked} bloqueada(s).`,
-        );
+        toast.success(`Campanha preparada: ${prep.queued} na fila, ${prep.blocked} bloqueada(s).`);
       }
 
       await onDispatched();
@@ -291,9 +293,7 @@ export function LeadBulkMessageDialog({
 
             {/* Nome da Campanha */}
             <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-home-muted">
-                Nome da campanha
-              </label>
+              <label className="text-[11px] font-semibold text-home-muted">Nome da campanha</label>
               <input
                 type="text"
                 value={campaignName}
@@ -328,7 +328,7 @@ export function LeadBulkMessageDialog({
             </div>
 
             {/* Consentimento Opt-in */}
-            {stats.missingOptIn > 0 ? (
+            {stats.confirmaveis > 0 ? (
               <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
                 <input
                   type="checkbox"
@@ -339,7 +339,7 @@ export function LeadBulkMessageDialog({
                 <span className="space-y-0.5">
                   <span className="flex items-center gap-1.5 font-bold text-amber-200">
                     <AlertTriangle className="size-3.5 text-amber-400" />
-                    Confirmar opt-in WhatsApp de {stats.missingOptIn} lead(s)
+                    Confirmar opt-in WhatsApp de {stats.confirmaveis} lead(s)
                   </span>
                   <span className="block text-[11px] text-amber-200/80">
                     Necessário para que estes leads entrem na fila de disparo sem serem bloqueados.
@@ -384,7 +384,9 @@ export function LeadBulkMessageDialog({
           <button
             type="button"
             onClick={() => void handleSubmit()}
-            disabled={loading || submitting || stats.withPhone === 0 || connectedDispatchChips.length === 0}
+            disabled={
+              loading || submitting || stats.withPhone === 0 || connectedDispatchChips.length === 0
+            }
             className="inline-flex h-9 items-center gap-2 rounded-xl bg-home-orange px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting ? (

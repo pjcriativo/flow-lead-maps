@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { foiColetado } from "@/lib/wa-consentimento";
 import {
   CheckCircle2,
   Download,
@@ -66,7 +67,7 @@ export function LeadImportDialog({
   const [listMode, setListMode] = useState<"none" | "existing" | "new">("none");
   const [selectedListId, setSelectedListId] = useState("");
   const [newListName, setNewListName] = useState("");
-  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [importing, setImporting] = useState(false);
 
   // Estado da aba "Puxar Lista Interna"
@@ -87,7 +88,7 @@ export function LeadImportDialog({
     setListMode("none");
     setSelectedListId("");
     setNewListName("");
-    setWhatsappOptIn(true);
+    setWhatsappOptIn(false);
     setImporting(false);
     setSourceListId("");
     setSourceStats({ total: 0, withPhone: 0, missingOptInIds: [] });
@@ -102,7 +103,7 @@ export function LeadImportDialog({
     setLoadingSourceList(true);
     supabase
       .from("leads")
-      .select("id, whatsapp, phone, whatsapp_opt_in, whatsapp_opt_out")
+      .select("id, whatsapp, phone, whatsapp_opt_in, whatsapp_opt_out, place_id")
       .eq("list_id", sourceListId)
       .then(({ data, error }) => {
         if (cancelled) return;
@@ -116,7 +117,10 @@ export function LeadImportDialog({
         const missingOptInIds = rows
           .filter(
             (l) =>
-              Boolean(l.whatsapp || l.phone) && !l.whatsapp_opt_out && !l.whatsapp_opt_in,
+              Boolean(l.whatsapp || l.phone) &&
+              !l.whatsapp_opt_out &&
+              !l.whatsapp_opt_in &&
+              !foiColetado(l),
           )
           .map((l) => l.id);
         setSourceStats({
@@ -413,7 +417,9 @@ export function LeadImportDialog({
                 <label className="text-[11px] font-bold text-white">Lista de destino</label>
                 <select
                   value={listMode}
-                  onChange={(event) => setListMode(event.target.value as "none" | "existing" | "new")}
+                  onChange={(event) =>
+                    setListMode(event.target.value as "none" | "existing" | "new")
+                  }
                   className="h-9 w-full rounded-xl border border-home-border bg-home-surface px-3 text-xs text-white outline-none focus:border-home-orange"
                 >
                   <option value="none">Sem lista (somente Central de Leads)</option>

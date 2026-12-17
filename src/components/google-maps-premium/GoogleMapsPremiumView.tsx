@@ -27,18 +27,7 @@ import { GoogleMapsSearchResultsView } from "./GoogleMapsSearchResultsView";
 import { GoogleMapsApproachView } from "./GoogleMapsApproachView";
 import { GoogleMapsHistoryView } from "./GoogleMapsHistoryView";
 import { useGoogleMapsStats } from "./useGoogleMapsStats";
-import { Bot, Radar, SlidersHorizontal } from "lucide-react";
-import {
-  DEFAULT_AI_INITIAL_MESSAGE,
-  DEFAULT_AI_SDR_PROMPT,
-  DEFAULT_SDR_CONFIG,
-  launchAiWhatsAppCampaign,
-} from "@/lib/ai-prospeccao";
-import { HelpTip } from "@/components/ui/help-tip";
-import {
-  SdrAutonomoConfigModal,
-  type SdrModalState,
-} from "@/components/campanhas-premium/SdrAutonomoConfigModal";
+import { Radar } from "lucide-react";
 
 export interface GoogleMapsPremiumViewProps {
   user?: {
@@ -101,19 +90,6 @@ export function GoogleMapsPremiumView({
   const [status, setStatus] = useState("Pronto para prospecção");
   const [progress, setProgress] = useState({ found: 0, target: 50 });
   const [listaCriadaId, setListaCriadaId] = useState<string | undefined>();
-
-  // SDR Autônomo (Prospecção -> Campanha WhatsApp -> Rodízio com Timer -> Qualificação Kanban + Alerta Vendedor)
-  const [aiAutoPilot, setAiAutoPilot] = useState(false);
-  const [sdrConfigOpen, setSdrConfigOpen] = useState(false);
-  const [sdrModalState, setSdrModalState] = useState<SdrModalState>({
-    initialMessage: DEFAULT_AI_INITIAL_MESSAGE,
-    sdrConfig: DEFAULT_SDR_CONFIG,
-    dispatchIntervalSeconds: 180,
-    dailyLimitPerChip: 40,
-    sendWindowStart: "08:30",
-    sendWindowEnd: "18:30",
-    allowedInstanceIds: [],
-  });
 
   const abortRef = useRef<AbortController | null>(null);
   const insertedIdsRef = useRef<string[]>([]);
@@ -383,39 +359,6 @@ export function GoogleMapsPremiumView({
               : `Concluído — ${ids.length} leads vinculados à lista`,
           );
           toast.success(`Lista "${lista.name}" criada com ${ids.length} leads!`);
-
-          if (aiAutoPilot) {
-            try {
-              setStatus("Ativando SDR Autônomo e rodízio de chips...");
-              pushLog("🤖 Iniciando SDR Autônomo com rodízio de chips e timer configurado...");
-              await launchAiWhatsAppCampaign({
-                orgId: activeOrganization.orgId,
-                listId: lista.id,
-                leadIds: ids,
-                campaignName: `SDR · ${lista.name}`,
-                initialMessage: sdrModalState.initialMessage,
-                aiPrompt: DEFAULT_AI_SDR_PROMPT,
-                dispatchIntervalSeconds: sdrModalState.dispatchIntervalSeconds,
-                dailyLimitPerChip: sdrModalState.dailyLimitPerChip,
-                allowedInstanceIds: sdrModalState.allowedInstanceIds,
-                sdrConfig: sdrModalState.sdrConfig,
-                sendWindowStart: sdrModalState.sendWindowStart,
-                sendWindowEnd: sdrModalState.sendWindowEnd,
-                grantOptIn: true,
-                consentSource: "prospeccao_ia_google_maps",
-              });
-              pushLog(
-                "🤖 SDR Autônomo ativo! Disparos iniciados, respostas vão para Qualificação e o vendedor é avisado no WhatsApp.",
-              );
-              toast.success(
-                "🤖 SDR Autônomo ativo! Respostas entrarão em Qualificação no Kanban e o vendedor será avisado no WhatsApp.",
-              );
-            } catch (aiErr) {
-              const aiMsg = aiErr instanceof Error ? aiErr.message : "Erro ao iniciar SDR Autônomo";
-              pushLog(`⚠️ Lista salva, mas SDR Autônomo falhou: ${aiMsg}`);
-              toast.error(`Lista salva, mas SDR Autônomo falhou: ${aiMsg}`);
-            }
-          }
 
           posthog.capture("search_leads_done", {
             inserted: ids.length,
@@ -725,68 +668,12 @@ export function GoogleMapsPremiumView({
             </div>
           </section>
 
-          {/* Coluna 3: Direita (3 cols) — Ative o SDR Autônomo + Resumo da Prospecção */}
+          {/* Coluna 3: Direita (3 cols) — Resumo da Prospecção */}
           <section className="min-w-0 lg:col-span-3 space-y-3">
-            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-3.5 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Bot className="size-4 text-emerald-400" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                    Ative o SDR Autônomo
-                  </span>
-                  <HelpTip id="sdr_autonomo" />
-                </div>
-                <button
-                  type="button"
-                  disabled={running}
-                  onClick={() => setAiAutoPilot((prev) => !prev)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                    aiAutoPilot
-                      ? "bg-emerald-500 text-slate-950"
-                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                  }`}
-                >
-                  {aiAutoPilot ? "Ativo" : "Ativar"}
-                </button>
-              </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
-                Ao finalizar a busca, o SDR Autônomo dispara pelo rodízio de chips, conduz a
-                qualificação, move para <strong>Qualificação</strong> e avisa o vendedor no WhatsApp.
-              </p>
-              {aiAutoPilot && (
-                <div className="mt-3 space-y-2 border-t border-emerald-500/20 pt-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-300">
-                    <span>
-                      Agente: <strong className="text-white">{sdrModalState.sdrConfig.sdr_name}</strong>
-                    </span>
-                    <span>
-                      Timer:{" "}
-                      <strong className="text-emerald-300">
-                        {sdrModalState.dispatchIntervalSeconds >= 60
-                          ? `${Math.round(sdrModalState.dispatchIntervalSeconds / 60)} min`
-                          : `${sdrModalState.dispatchIntervalSeconds}s`}
-                      </strong>
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={running}
-                    onClick={() => setSdrConfigOpen(true)}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                    Configurar SDR, Timer &amp; Vendedores
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <SdrAutonomoConfigModal
-              open={sdrConfigOpen}
-              value={sdrModalState}
-              onChange={setSdrModalState}
-              onClose={() => setSdrConfigOpen(false)}
-            />
+            <p className="rounded-2xl border border-slate-700 bg-slate-900/40 p-3.5 text-[11px] leading-relaxed text-slate-300">
+              A busca só monta a lista. Estar no Google Maps não é autorização para receber
+              mensagem: o disparo é feito em Campanhas, para quem autorizou.
+            </p>
 
             <GoogleMapsSearchSummary
               nicho={nicho}

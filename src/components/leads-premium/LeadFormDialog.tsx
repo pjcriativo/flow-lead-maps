@@ -41,7 +41,7 @@ const EMPTY_VALUES: LeadFormValues = {
   notes: "",
   listId: "",
   status: "new",
-  whatsappOptIn: true,
+  whatsappOptIn: false,
 };
 
 const STATUSES = [

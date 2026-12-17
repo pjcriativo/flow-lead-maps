@@ -14,7 +14,6 @@ export interface SdrAutonomoConfig {
 export interface LaunchAiCampaignInput {
   orgId: string;
   listId: string;
-  leadIds?: string[];
   campaignName: string;
   initialMessage: string;
   aiPrompt: string;
@@ -25,13 +24,12 @@ export interface LaunchAiCampaignInput {
   sdrConfig?: Partial<SdrAutonomoConfig>;
   sendWindowStart?: string;
   sendWindowEnd?: string;
-  grantOptIn?: boolean;
-  consentSource?: string;
+  /** Finalidade registrada em cada envio. */
+  purpose?: string;
 }
 
 export interface LaunchAiCampaignResult {
   campaignId: string;
-  optInGranted: number;
   queued: number;
   blocked: number;
 }
@@ -72,7 +70,7 @@ async function invokeCampaignControl(
 
 /**
  * Orquestra em 1 clique o fluxo completo de Prospecção com IA:
- * 1) Concede opt-in B2B aos leads da lista (se autorizado)
+ * 1) NÃO concede opt-in: só entra na fila quem já autorizou (ver wa-consentimento)
  * 2) Cria campanha WhatsApp vinculada ao Agente IA (ai_auto_reply = true)
  * 3) Prepara a fila de envios (wa_envios)
  * 4) Libera imediatamente para o rodízio de chips (wa-send-worker)
@@ -83,30 +81,6 @@ async function invokeCampaignControl(
 export async function launchAiWhatsAppCampaign(
   input: LaunchAiCampaignInput,
 ): Promise<LaunchAiCampaignResult> {
-  let leadIds = input.leadIds ?? [];
-  if (leadIds.length === 0 && input.grantOptIn !== false) {
-    const { data: rows } = await supabase
-      .from("leads")
-      .select("id")
-      .eq("org_id", input.orgId)
-      .eq("list_id", input.listId);
-    leadIds = (rows ?? []).map((r) => String((r as { id: string }).id));
-  }
-
-  let optInGranted = 0;
-  if (input.grantOptIn !== false && leadIds.length > 0) {
-    const { data: granted, error: optErr } = await supabase.rpc(
-      "wa_grant_prospeccao_optin" as never,
-      {
-        p_org: input.orgId,
-        p_lead_ids: leadIds,
-        p_source: input.consentSource ?? "prospeccao_ia_google_maps",
-      } as never,
-    );
-    if (optErr) throw optErr;
-    optInGranted = Number(granted ?? 0);
-  }
-
   const created = await invokeCampaignControl(input.orgId, {
     action: "create_draft",
     name: input.campaignName,
@@ -138,7 +112,7 @@ export async function launchAiWhatsAppCampaign(
     const prepared = await invokeCampaignControl(input.orgId, {
       action: "prepare",
       campaign_id: campaignId,
-      purpose: input.consentSource ?? "prospeccao_ia_google_maps",
+      purpose: input.purpose ?? "prospeccao_comercial",
     });
     const row = (Array.isArray(prepared.result) ? prepared.result[0] : prepared.result) as
       { queued_count?: unknown; blocked_count?: unknown } | undefined;
@@ -146,7 +120,7 @@ export async function launchAiWhatsAppCampaign(
     const blocked = Number(row?.blocked_count ?? 0);
     if (queued === 0) {
       throw new Error(
-        `Nenhuma mensagem entrou na fila (${blocked} contato(s) bloqueado(s) por telefone ou consentimento). Nada foi enviado.`,
+        `Nenhuma mensagem entrou na fila: ${blocked} contato(s) sem autorização registrada ou sem telefone válido. Nada foi enviado.`,
       );
     }
 
@@ -156,7 +130,7 @@ export async function launchAiWhatsAppCampaign(
       reason: "Prospecção Automática com IA iniciada em 1 clique",
     });
 
-    return { campaignId, optInGranted, queued, blocked };
+    return { campaignId, queued, blocked };
   } catch (error) {
     await invokeCampaignControl(input.orgId, {
       action: "cancel",

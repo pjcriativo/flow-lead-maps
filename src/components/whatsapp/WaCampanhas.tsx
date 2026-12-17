@@ -1,4 +1,5 @@
 // Tela 03 — Campanhas WhatsApp Premium — Flow Business (Fidelidade Absoluta ao Layout Aprovado)
+import { foiColetado } from "@/lib/wa-consentimento";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -531,7 +532,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
       const context = await getActiveOrganizationContext();
       const { data: listaLeads, error: fetchErr } = await supabase
         .from("leads")
-        .select("id, whatsapp, phone, whatsapp_opt_in, whatsapp_opt_out")
+        .select("id, whatsapp, phone, whatsapp_opt_in, whatsapp_opt_out, place_id")
         .eq("org_id", context.orgId)
         .eq("list_id", listaSelecionadaId);
       if (fetchErr) throw fetchErr;
@@ -544,13 +545,16 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
             digits.length <= 15 &&
             !/^0+$/.test(digits) &&
             !l.whatsapp_opt_out &&
-            !l.whatsapp_opt_in
+            !l.whatsapp_opt_in &&
+            !foiColetado(l)
           );
         })
         .map((l) => l.id);
 
       if (idsParaAtualizar.length === 0) {
-        toast.info("Nenhum lead pendente com telefone válido para confirmar opt-in.");
+        toast.info(
+          "Nada a confirmar em lote. Contatos coletados (Maps, redes) só são autorizados pela ficha de cada um.",
+        );
         return;
       }
 
@@ -1510,7 +1514,9 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                 <Send className="h-3 w-3 text-emerald-400" />
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-sm font-bold text-white">{kpis.mensagensEnviadas.toLocaleString("pt-BR")}</span>
+                <span className="text-sm font-bold text-white">
+                  {kpis.mensagensEnviadas.toLocaleString("pt-BR")}
+                </span>
               </div>
             </div>
 
@@ -1520,7 +1526,9 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                 <CheckCheck className="h-3 w-3 text-cyan-400" />
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-sm font-bold text-white">{kpis.taxaEntrega.toLocaleString("pt-BR")}%</span>
+                <span className="text-sm font-bold text-white">
+                  {kpis.taxaEntrega.toLocaleString("pt-BR")}%
+                </span>
               </div>
             </div>
 
@@ -1530,7 +1538,9 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                 <MessageCircle className="h-3 w-3 text-home-orange" />
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-sm font-bold text-white">{kpis.taxaResposta.toLocaleString("pt-BR")}%</span>
+                <span className="text-sm font-bold text-white">
+                  {kpis.taxaResposta.toLocaleString("pt-BR")}%
+                </span>
               </div>
             </div>
           </div>
