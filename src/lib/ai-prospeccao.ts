@@ -35,7 +35,7 @@ export interface LaunchAiCampaignResult {
 }
 
 export const DEFAULT_AI_INITIAL_MESSAGE =
-  "Olá! Vi a {{empresa}} em {{cidade}} e queria mostrar como podemos ajudar a gerar mais clientes e agendamentos no seu negócio. Posso te explicar rapidamente?";
+  "Olá! Vi a {{empresa}} e queria mostrar como podemos ajudar a gerar mais clientes e agendamentos no seu negócio. Posso te explicar rapidamente?";
 
 export const DEFAULT_SDR_CONFIG: SdrAutonomoConfig = {
   sdr_name: "Ana (SDR)",

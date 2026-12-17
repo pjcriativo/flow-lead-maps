@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   BarChart3,
   Bell,
+  Bot,
   Calendar,
   ChevronDown,
   Loader2,
@@ -16,7 +17,6 @@ import {
   Smartphone,
   Trash2,
   Workflow,
-  Zap,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { toast } from "sonner";
@@ -39,6 +39,7 @@ import { WaCampanhas } from "./WaCampanhas";
 import { WaPainel } from "./WaPainel";
 import { WaConversas } from "./WaConversas";
 import { WaScripts } from "./WaScripts";
+import { WaAgentes } from "./WaAgentes";
 import { WaNumeros } from "./WaNumeros";
 import { WaAutomacao } from "./WaAutomacao";
 import { WaRelatorios } from "./WaRelatorios";
@@ -63,7 +64,7 @@ const ABAS: { key: AbaWhatsApp; label: string; icon: ReactNode }[] = [
   { key: "conversas", label: "Conversas", icon: <MessagesSquare className="h-4 w-4" /> },
   { key: "campanhas", label: "Campanhas", icon: <Megaphone className="h-4 w-4" /> },
   { key: "automacao", label: "Automação", icon: <Workflow className="h-4 w-4" /> },
-  { key: "scripts", label: "Scripts", icon: <Zap className="h-4 w-4" /> },
+  { key: "scripts", label: "Agentes", icon: <Bot className="h-4 w-4" /> },
   { key: "numeros", label: "Números", icon: <Phone className="h-4 w-4" /> },
   { key: "relatorios", label: "Relatórios", icon: <BarChart3 className="h-4 w-4" /> },
 ];
@@ -150,7 +151,7 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
                     : aba === "automacao"
                       ? "Automações — responda, qualifique e gerencie seus leads automaticamente"
                       : aba === "scripts"
-                        ? "Scripts — crie, organize e use mensagens prontas para agilizar seu atendimento"
+                        ? "Agentes — escolha quem atende por você em cada etapa da conversa"
                         : aba === "relatorios"
                           ? "Relatórios e Inteligência — acompanhe resultados, identifique oportunidades e otimize sua operação"
                           : "Seu centro de comunicação e vendas em um só lugar"}
@@ -275,7 +276,7 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
             onIrParaNumeros={() => setAba("numeros")}
           />
         )}
-        {aba === "scripts" && <WaScripts />}
+        {aba === "scripts" && <WaAgentes roteiros={<WaScripts />} />}
         {aba === "numeros" && <WaNumeros onMudou={checarConexao} />}
         {aba === "relatorios" && (
           <WaRelatorios

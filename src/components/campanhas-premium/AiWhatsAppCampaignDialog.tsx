@@ -12,6 +12,7 @@ import {
   DEFAULT_SDR_CONFIG,
   launchAiWhatsAppCampaign,
 } from "@/lib/ai-prospeccao";
+import type { CampanhaDoAgente } from "@/lib/wa-agentes";
 import { HelpTip } from "@/components/ui/help-tip";
 import { SdrAutonomoConfigModal, type SdrModalState } from "./SdrAutonomoConfigModal";
 
@@ -25,14 +26,20 @@ interface AiWhatsAppCampaignDialogProps {
   open: boolean;
   onClose: () => void;
   onCreated: () => void;
+  /** Agente escolhido na aba Agentes: já chega com mensagem, roteiro e instruções. */
+  agente?: CampanhaDoAgente;
 }
 
 export function AiWhatsAppCampaignDialog({
   open,
   onClose,
   onCreated,
+  agente,
 }: AiWhatsAppCampaignDialogProps) {
-  const [sourceMode, setSourceMode] = useState<"google_maps" | "existing_list">("google_maps");
+  // Vindo de um agente, começa pela lista existente: a busca no Maps tem custo.
+  const [sourceMode, setSourceMode] = useState<"google_maps" | "existing_list">(
+    agente ? "existing_list" : "google_maps",
+  );
   const [lists, setLists] = useState<LeadListOption[]>([]);
   const [selectedListId, setSelectedListId] = useState("");
   const [nicho, setNicho] = useState("Clínica odontológica");
@@ -42,8 +49,8 @@ export function AiWhatsAppCampaignDialog({
   const [campaignName, setCampaignName] = useState("");
   const [sdrConfigOpen, setSdrConfigOpen] = useState(false);
   const [sdrModalState, setSdrModalState] = useState<SdrModalState>({
-    initialMessage: DEFAULT_AI_INITIAL_MESSAGE,
-    sdrConfig: DEFAULT_SDR_CONFIG,
+    initialMessage: agente?.initialMessage ?? DEFAULT_AI_INITIAL_MESSAGE,
+    sdrConfig: agente?.sdrConfig ?? DEFAULT_SDR_CONFIG,
     dispatchIntervalSeconds: 180,
     dailyLimitPerChip: 40,
     sendWindowStart: "08:30",
@@ -158,7 +165,7 @@ export function AiWhatsAppCampaignDialog({
         leadIds: targetLeadIds,
         campaignName: resolvedName,
         initialMessage: sdrModalState.initialMessage.trim(),
-        aiPrompt: DEFAULT_AI_SDR_PROMPT,
+        aiPrompt: agente?.aiPrompt ?? DEFAULT_AI_SDR_PROMPT,
         dispatchIntervalSeconds: sdrModalState.dispatchIntervalSeconds,
         dailyLimitPerChip: sdrModalState.dailyLimitPerChip,
         allowedInstanceIds: sdrModalState.allowedInstanceIds,
@@ -299,9 +306,7 @@ export function AiWhatsAppCampaignDialog({
           )}
 
           <div>
-            <label className="mb-1 block text-xs text-slate-400">
-              Nome da Campanha (opcional)
-            </label>
+            <label className="mb-1 block text-xs text-slate-400">Nome da Campanha (opcional)</label>
             <input
               value={campaignName}
               onChange={(e) => setCampaignName(e.target.value)}
@@ -314,7 +319,8 @@ export function AiWhatsAppCampaignDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-medium text-white">
                 <span>
-                  SDR: <strong className="text-emerald-300">{sdrModalState.sdrConfig.sdr_name}</strong>
+                  SDR:{" "}
+                  <strong className="text-emerald-300">{sdrModalState.sdrConfig.sdr_name}</strong>
                 </span>
                 <span className="text-slate-600">•</span>
                 <span>
@@ -326,6 +332,7 @@ export function AiWhatsAppCampaignDialog({
                   </strong>
                 </span>
                 <HelpTip id="timer_rodizio" />
+                {agente && <span className="text-emerald-300">Agente: {agente.nome}</span>}
               </div>
               <button
                 type="button"
@@ -351,7 +358,8 @@ export function AiWhatsAppCampaignDialog({
 
         <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-800 pt-4">
           <span className="text-xs text-emerald-400">
-            {progressLabel || "Rodízio automático de chips + encaminhamento automático para o Kanban"}
+            {progressLabel ||
+              "Rodízio automático de chips + encaminhamento automático para o Kanban"}
           </span>
           <div className="flex items-center gap-2">
             <button

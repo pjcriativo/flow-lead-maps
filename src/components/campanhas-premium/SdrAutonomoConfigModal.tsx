@@ -58,7 +58,7 @@ const TIMER_PRESETS = [
   { label: "10 min", seconds: 600 },
 ];
 
-const VARIABLES = ["{{empresa}}", "{{nome}}", "{{cidade}}", "{{segmento}}"];
+const VARIABLES = ["{{empresa}}", "{{nome}}", "{{cargo}}", "{{telefone}}"];
 
 export function SdrAutonomoConfigModal({
   open,

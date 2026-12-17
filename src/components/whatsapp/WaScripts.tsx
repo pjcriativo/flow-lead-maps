@@ -58,16 +58,13 @@ import {
 import { resolverVariaveis, WaLeadDados } from "@/lib/wa-copy";
 import { AjudaTip } from "./AjudaTip";
 
-const CATEGORIAS_INFO: Record<
-  WaScriptCategoria,
-  { label: string; cor: string; hex: string; count: number }
-> = {
-  boas_vindas: { label: "Boas-vindas", cor: "emerald", hex: "#10b981", count: 18 },
-  qualificacao: { label: "Qualificação", cor: "blue", hex: "#3b82f6", count: 22 },
-  follow_up: { label: "Follow-up", cor: "amber", hex: "#f59e0b", count: 24 },
-  agendamento: { label: "Agendamento", cor: "purple", hex: "#8b5cf6", count: 16 },
-  recuperacao: { label: "Recuperação", cor: "red", hex: "#ef4444", count: 12 },
-  atendimento: { label: "Atendimento", cor: "cyan", hex: "#06b6d4", count: 36 },
+const CATEGORIAS_INFO: Record<WaScriptCategoria, { label: string; cor: string; hex: string }> = {
+  boas_vindas: { label: "Boas-vindas", cor: "emerald", hex: "#10b981" },
+  qualificacao: { label: "Qualificação", cor: "blue", hex: "#3b82f6" },
+  follow_up: { label: "Follow-up", cor: "amber", hex: "#f59e0b" },
+  agendamento: { label: "Agendamento", cor: "purple", hex: "#8b5cf6" },
+  recuperacao: { label: "Recuperação", cor: "red", hex: "#ef4444" },
+  atendimento: { label: "Atendimento", cor: "cyan", hex: "#06b6d4" },
 };
 
 const VARIAVEIS_DISPONIVEIS = [
@@ -180,15 +177,16 @@ export function WaScripts() {
 
   // Contagem por categoria
   const contagensCategorias = useMemo(() => {
-    const total = scripts.length >= 8 ? 128 : scripts.length;
+    const contar = (categoria: WaScriptCategoria) =>
+      scripts.filter((s) => s.categoria === categoria).length;
     return {
-      todos: total,
-      boas_vindas: 18,
-      qualificacao: 22,
-      follow_up: 24,
-      agendamento: 16,
-      recuperacao: 12,
-      atendimento: 36,
+      todos: scripts.length,
+      boas_vindas: contar("boas_vindas"),
+      qualificacao: contar("qualificacao"),
+      follow_up: contar("follow_up"),
+      agendamento: contar("agendamento"),
+      recuperacao: contar("recuperacao"),
+      atendimento: contar("atendimento"),
     };
   }, [scripts]);
 
@@ -1196,121 +1194,9 @@ export function WaScripts() {
               </div>
             </div>
 
-            {/* Gráfico de Linhas SVG */}
-            <div className="mt-5 relative h-36 w-full">
-              <svg className="w-full h-full overflow-visible" viewBox="0 0 400 120">
-                <line
-                  x1="30"
-                  y1="20"
-                  x2="390"
-                  y2="20"
-                  stroke="#ffffff"
-                  strokeOpacity="0.05"
-                  strokeDasharray="3 3"
-                />
-                <line
-                  x1="30"
-                  y1="50"
-                  x2="390"
-                  y2="50"
-                  stroke="#ffffff"
-                  strokeOpacity="0.05"
-                  strokeDasharray="3 3"
-                />
-                <line
-                  x1="30"
-                  y1="80"
-                  x2="390"
-                  y2="80"
-                  stroke="#ffffff"
-                  strokeOpacity="0.05"
-                  strokeDasharray="3 3"
-                />
-                <line x1="30" y1="105" x2="390" y2="105" stroke="#ffffff" strokeOpacity="0.1" />
-
-                <text x="5" y="23" fill="#64748b" fontSize="8">
-                  200
-                </text>
-                <text x="5" y="53" fill="#64748b" fontSize="8">
-                  150
-                </text>
-                <text x="5" y="83" fill="#64748b" fontSize="8">
-                  100
-                </text>
-                <text x="10" y="107" fill="#64748b" fontSize="8">
-                  50
-                </text>
-
-                {/* Curva 1: Usos (Verde/Cyan) */}
-                <path
-                  d="M 30,55 Q 85,32 140,42 T 250,22 T 330,15 T 390,20"
-                  fill="none"
-                  stroke="#10b981"
-                  strokeWidth="2.5"
-                  className="drop-shadow-[0_0_8px_rgba(16,185,129,0.5)]"
-                />
-
-                {/* Curva 2: Conversas (Azul) */}
-                <path
-                  d="M 30,85 Q 85,68 140,75 T 250,60 T 330,48 T 390,52"
-                  fill="none"
-                  stroke="#3b82f6"
-                  strokeWidth="2.5"
-                  className="drop-shadow-[0_0_8px_rgba(59,130,246,0.5)]"
-                />
-
-                {/* Curva 3: Respostas (Roxo) */}
-                <path
-                  d="M 30,100 Q 85,92 140,96 T 250,86 T 330,78 T 390,82"
-                  fill="none"
-                  stroke="#a855f7"
-                  strokeWidth="2.5"
-                  className="drop-shadow-[0_0_8px_rgba(168,85,247,0.5)]"
-                />
-
-                <circle cx="390" cy="20" r="3.5" fill="#10b981" />
-                <circle cx="390" cy="52" r="3.5" fill="#3b82f6" />
-                <circle cx="390" cy="82" r="3.5" fill="#a855f7" />
-
-                <text x="30" y="118" fill="#64748b" fontSize="8">
-                  01/03
-                </text>
-                <text x="90" y="118" fill="#64748b" fontSize="8">
-                  05/03
-                </text>
-                <text x="150" y="118" fill="#64748b" fontSize="8">
-                  10/03
-                </text>
-                <text x="210" y="118" fill="#64748b" fontSize="8">
-                  15/03
-                </text>
-                <text x="270" y="118" fill="#64748b" fontSize="8">
-                  20/03
-                </text>
-                <text x="330" y="118" fill="#64748b" fontSize="8">
-                  25/03
-                </text>
-                <text x="375" y="118" fill="#64748b" fontSize="8">
-                  30/03
-                </text>
-              </svg>
-            </div>
-          </div>
-
-          {/* Legenda */}
-          <div className="mt-3 flex items-center justify-center gap-5 border-t border-white/5 pt-2 text-[11px]">
-            <div className="flex items-center gap-1.5 text-white/90">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
-              <span>Usos</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-white/90">
-              <span className="h-2 w-2 rounded-full bg-blue-400 shadow-[0_0_6px_rgba(59,130,246,0.8)]" />
-              <span>Conversas iniciadas</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-white/90">
-              <span className="h-2 w-2 rounded-full bg-purple-400 shadow-[0_0_6px_rgba(168,85,247,0.8)]" />
-              <span>Respostas</span>
-            </div>
+            <p className="mt-5 flex h-36 items-center justify-center rounded-xl border border-dashed border-white/10 text-center text-xs text-home-muted">
+              O gráfico aparece quando houver histórico de uso.
+            </p>
           </div>
         </div>
 

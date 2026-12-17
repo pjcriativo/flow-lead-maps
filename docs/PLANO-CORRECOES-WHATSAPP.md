@@ -48,7 +48,7 @@ Regras: o rodízio não muda e nenhum número é excluído.
 12. Estado de carregamento antes de dizer "nenhum número".
 
 ### Lote 3 — agentes
-13. Aba Scripts vira Agentes, com os seis agentes prontos e prévia em conversa.
+13. Aba Scripts vira Agentes, com os seis agentes prontos e prévia em conversa. Feito no código em 17/12/2026. Falta: agente responder conversas recebidas (Boas-vindas, Agendamento, Atendimento), cadência do Follow-up e conferência da tela logado.
 14. Criação em cinco passos com teste antes de ativar.
 15. Seletor "Quem responde por você" na campanha e na automação.
 16. Automação como linha do tempo, com os quatro modelos.
@@ -57,6 +57,10 @@ Regras: o rodízio não muda e nenhum número é excluído.
 ### Lote 4 — limpeza
 18. Métricas demonstrativas em Painel, Relatórios e Campanhas (datas de 2024, IDs internos).
 19. Catálogo de modelos do admin atualizado.
+
+## Achado em 17/12/2026
+O envio não troca `{{cidade}}` nem `{{segmento}}` (só nome, empresa, cargo e telefone). Os botões e a
+mensagem padrão foram ajustados; campanhas já criadas com essas variáveis precisam ser revisadas.
 
 ## Critério de aceite
 Teste real no celular, do início ao fim: captação, disparo pelo rodízio, resposta em texto e

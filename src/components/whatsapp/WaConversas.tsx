@@ -883,8 +883,11 @@ export function WaConversas() {
     if (!contatoAtivo || !script.mensagem) return;
     // Substitui variáveis do template: {nome}, {empresa}
     const primeiroNome = contatoAtivo.nome.split(" ")[0];
+    // Chaves duplas primeiro: trocar só a simples deixaria "{Carlos}" na mensagem.
     const textoResolvido = script.mensagem
+      .replace(/{{nome}}/gi, primeiroNome)
       .replace(/{nome}/gi, primeiroNome)
+      .replace(/{{empresa}}/gi, contatoAtivo.empresa || "sua empresa")
       .replace(/{empresa}/gi, contatoAtivo.empresa || "sua empresa");
 
     setTextoMensagem(textoResolvido);
