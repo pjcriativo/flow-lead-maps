@@ -7,6 +7,13 @@ import {
   instanciaDaOrgComToken,
   selecionarChipParaEnvio,
 } from "../_shared/wa.ts";
+import {
+  custoUsd,
+  formatarUsd,
+  lerUso,
+  parametrosDoModelo,
+  type UsoTokens,
+} from "../_shared/ia-precos.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
 
 const OPT_OUT_REGEX =
@@ -46,6 +53,9 @@ function parseJsonFromLlm(raw: string): SdrResult | null {
   }
 }
 
+const PROMPT_PADRAO =
+  "Você é um SDR Autônomo consultivo. Conduza toda a qualificação e negociação inicial de forma cordial e objetiva, respondendo dúvidas e avançando o lead para proposta ou reunião.";
+
 async function generateSdrReply(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   admin: any,
@@ -55,7 +65,12 @@ async function generateSdrReply(
     history: Array<{ role: "user" | "assistant"; content: string }>;
   },
   // Quem respondeu e o que falhou (provedor + status HTTP, nunca chave ou corpo).
-  diagnostico: { provedor: string; falhas: string[] },
+  diagnostico: {
+    provedor: string;
+    falhas: string[];
+    modelo?: string;
+    uso?: UsoTokens;
+  },
 ): Promise<SdrResult> {
   // Provedor, modelo e chave do agente do WhatsApp (tela própria no admin).
   const cfg = await lerConfigAgenteWa(admin);
@@ -118,6 +133,7 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
   const tentarOpenai = async (): Promise<SdrResult | null> => {
     if (openaiKey) {
       try {
+        const modelo = cfg.provedor === "openai" ? cfg.modelo : MODELOS_PADRAO.openai;
         const resp = await fetch("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: {
@@ -125,8 +141,9 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
             authorization: `Bearer ${openaiKey}`,
           },
           body: JSON.stringify({
-            model: cfg.provedor === "openai" ? cfg.modelo : MODELOS_PADRAO.openai,
-            max_completion_tokens: 1500,
+            model: modelo,
+            ...parametrosDoModelo(modelo),
+            response_format: { type: "json_object" },
             messages: [
               { role: "system", content: instruction },
               ...(params.history.length > 0
@@ -137,6 +154,9 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
         });
         if (resp.ok) {
           const data = await resp.json();
+          // Guardado antes de interpretar: resposta inválida também é cobrada.
+          diagnostico.modelo = modelo;
+          diagnostico.uso = lerUso(data?.usage);
           const text = data?.choices?.[0]?.message?.content ?? "";
           const parsed = parseJsonFromLlm(text);
           if (parsed) {
@@ -250,6 +270,29 @@ Deno.serve(
     const conversationId =
       typeof body.conversation_id === "string" ? body.conversation_id.trim() : "";
     const inboundText = typeof body.inbound_text === "string" ? body.inbound_text.trim() : "";
+
+    // Simulação interna: usa o modelo real e devolve resposta, tokens e custo. Não envia
+    // mensagem nem grava nada.
+    if (body.simular === true) {
+      const history = (Array.isArray(body.historico) ? body.historico : [])
+        .slice(-12)
+        .map((m: { role?: string; content?: string }) => ({
+          role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
+          content: String(m.content ?? "").slice(0, 1000),
+        }));
+      const ia: Parameters<typeof generateSdrReply>[2] = { provedor: "frase_padrao", falhas: [] };
+      const decision = await generateSdrReply(
+        admin,
+        {
+          systemPrompt: String(body.instrucoes ?? PROMPT_PADRAO).slice(0, 4000),
+          leadContext: String(body.contexto ?? "Contato de teste").slice(0, 500),
+          history,
+        },
+        ia,
+      );
+      const custo = ia.modelo && ia.uso ? custoUsd(ia.modelo, ia.uso) : null;
+      return json({ ok: true, simulacao: true, decision, ia, custo_usd: custo }, 200, req);
+    }
 
     if (!orgId || !conversationId) {
       return json({ error: "org_id e conversation_id são obrigatórios." }, 422, req);
@@ -420,10 +463,11 @@ Deno.serve(
       .select("direcao,texto,criado_em")
       .eq("conversa_id", conversa.id)
       .eq("org_id", orgId)
-      .order("criado_em", { ascending: true })
+      .order("criado_em", { ascending: false })
       .limit(12);
 
-    const history = (msgs ?? [])
+    const history = [...(msgs ?? [])]
+      .reverse()
       .filter((m) => typeof m.texto === "string" && m.texto.trim().length > 0)
       .map((m) => ({
         role: (m.direcao === "in" ? "user" : "assistant") as "user" | "assistant",
@@ -448,16 +492,13 @@ Deno.serve(
       conversa.ai_prompt || campanha?.ai_prompt || null,
     ].filter(Boolean);
 
-    const systemPrompt =
-      sdrParts.length > 0
-        ? sdrParts.join("\n")
-        : "Você é um SDR Autônomo consultivo. Conduza toda a qualificação e negociação inicial de forma cordial e objetiva, respondendo dúvidas e avançando o lead para proposta ou reunião.";
+    const systemPrompt = sdrParts.length > 0 ? sdrParts.join("\n") : PROMPT_PADRAO;
 
     const leadContext = lead
       ? `Empresa: ${lead.business_name ?? conversa.contact_name ?? "Empresa"} | Contato: ${lead.owner_name ?? conversa.contact_name ?? "Não informado"} | Nicho: ${lead.category ?? "Não informado"} | Cidade: ${lead.city ?? ""}/${lead.state ?? ""}`
       : `Contato: ${conversa.contact_name ?? conversa.normalized_phone}`;
 
-    const ia = { provedor: "frase_padrao", falhas: [] as string[] };
+    const ia: Parameters<typeof generateSdrReply>[2] = { provedor: "frase_padrao", falhas: [] };
     const decision = await generateSdrReply(admin, { systemPrompt, leadContext, history }, ia);
     if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
 
@@ -512,6 +553,28 @@ Deno.serve(
     });
     if (recordError) console.error("wa-ai-sdr reply record failed", recordError.code);
 
+    // Custo real desta resposta e o acumulado, visíveis na própria conversa.
+    const custo = ia.modelo && ia.uso ? custoUsd(ia.modelo, ia.uso) : null;
+    if (ia.uso && custo !== null) {
+      const { data: anteriores } = await admin
+        .from("wa_conversa_notas")
+        .select("body")
+        .eq("conversa_id", conversa.id)
+        .eq("org_id", orgId)
+        .like("body", "[Custo IA]%");
+      const total = (anteriores ?? []).reduce((soma, nota) => {
+        const valor = /resposta US\$\s?([\d.,]+)/.exec(String(nota.body))?.[1];
+        return soma + (valor ? Number(valor.replace(",", ".")) : 0);
+      }, custo);
+      const { error: costError } = await admin.from("wa_conversa_notas").insert({
+        org_id: orgId,
+        conversa_id: conversa.id,
+        author_id: null,
+        body: `[Custo IA] resposta ${formatarUsd(custo)} · conversa ${formatarUsd(total)} · ${ia.uso.entrada} tokens de entrada, ${ia.uso.saida} de saída · ${ia.modelo}`,
+      });
+      if (costError) console.error("wa-ai-sdr cost note failed", costError.code);
+    }
+
     await admin
       .from("wa_conversas")
       .update({
@@ -546,6 +609,7 @@ Deno.serve(
         stage: decision.stage,
         handoff_human: Boolean(decision.handoff_human),
         ia,
+        custo_usd: custo,
       },
       200,
       req,

@@ -17,7 +17,7 @@ type Estado = {
 
 const NOMES: Record<Provedor, string> = { openai: "OpenAI", anthropic: "Anthropic (Claude)" };
 const SUGESTOES: Record<Provedor, string[]> = {
-  openai: ["gpt-4o-mini", "gpt-5-mini"],
+  openai: ["gpt-6-luna", "gpt-6.1-terra"],
   anthropic: ["claude-haiku-4-5"],
 };
 const CAMPO =

@@ -1,6 +1,7 @@
 // Configuração de IA do AGENTE DO WHATSAPP (prospecção/SDR), separada do CEO e dos demais.
 // Fica em config_chaves (cifrada). O valor de uma chave nunca sai deste módulo para o navegador.
 import { resolverChave } from "./chaves.ts";
+import { parametrosDoModelo } from "./ia-precos.ts";
 
 export type ProvedorAgente = "openai" | "anthropic";
 
@@ -13,10 +14,10 @@ export const CAMPOS_AGENTE_WA = {
 } as const;
 
 export const MODELOS_PADRAO: Record<ProvedorAgente, string> = {
-  openai: "gpt-4o-mini",
+  openai: "gpt-6-luna",
   anthropic: "claude-haiku-4-5",
 };
-export const MODELO_AUDIO_PADRAO = "gpt-4o-mini-transcribe";
+export const MODELO_AUDIO_PADRAO = "gpt-transcribe";
 
 export type ConfigAgenteWa = {
   provedor: ProvedorAgente;
@@ -85,7 +86,7 @@ export async function testarAgenteWa(
       body: JSON.stringify({
         model: cfg.modelo,
         messages: [{ role: "user", content: "Responda apenas: ok" }],
-        ...(openai ? { max_completion_tokens: 16 } : { max_tokens: 16 }),
+        ...(openai ? parametrosDoModelo(cfg.modelo) : { max_tokens: 16 }),
       }),
     });
     return resposta.ok

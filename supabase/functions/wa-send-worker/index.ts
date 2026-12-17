@@ -11,6 +11,7 @@ import {
   sanitizeProviderError,
   shouldRetryDelivery,
 } from "../_shared/whatsapp-delivery-engine.ts";
+import { contatoExistente } from "../_shared/whatsapp-conversation.ts";
 
 type ReservedDelivery = {
   id: string;
@@ -556,13 +557,17 @@ Deno.serve(async (req) => {
             .eq("status", "new");
 
           const digits = String(delivery.recipient).replace(/\D/g, "");
-          const remoteJid = `${digits}@s.whatsapp.net`;
+          // A resposta cai na conversa que este chip já tem com a pessoa (com ou sem o 9):
+          // é nela que a IA precisa ficar ligada.
+          const conhecido = await contatoExistente(admin, delivery.org_id, escolha.chipId, digits);
+          const remoteJid = conhecido?.remoteId ?? `${digits}@s.whatsapp.net`;
+          const phone = conhecido?.phone ?? digits;
           const { data: existingConv } = await admin
             .from("wa_conversas")
             .select("id")
             .eq("org_id", delivery.org_id)
-            .eq("normalized_phone", digits)
-            .limit(1)
+            .eq("instancia_id", escolha.chipId)
+            .eq("remote_contact_id", remoteJid)
             .maybeSingle();
 
           const convPatch = {
@@ -575,7 +580,12 @@ Deno.serve(async (req) => {
             last_message_direction: "out",
             updated_at: now,
             ...(campMeta?.ai_auto_reply
-              ? { ai_enabled: true, ai_paused: false, ai_prompt: campMeta.ai_prompt ?? null }
+              ? {
+                  ai_enabled: true,
+                  ai_paused: false,
+                  ai_turns_count: 0,
+                  ai_prompt: campMeta.ai_prompt ?? null,
+                }
               : {}),
           };
 
@@ -588,7 +598,7 @@ Deno.serve(async (req) => {
           } else {
             await admin.from("wa_conversas").insert({
               org_id: delivery.org_id,
-              normalized_phone: digits,
+              normalized_phone: phone,
               remote_contact_id: remoteJid,
               status: "aberta",
               origin: "campanha",

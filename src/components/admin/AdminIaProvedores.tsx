@@ -73,7 +73,18 @@ import {
   UNIDADES_PRECO,
   modeloServeCapacidade,
   type Capacidade,
+  type Categoria,
 } from "../../../supabase/functions/_shared/ia-catalogo.ts";
+import {
+  MODELOS_RECOMENDADOS,
+  PRECOS_CONSULTADOS_EM,
+  PRECOS_FONTE,
+  desligamentoDe,
+  estimarRespostaUsd,
+  formatarUsd,
+  precoOficial,
+} from "../../../supabase/functions/_shared/ia-precos.ts";
+import { adminAcao } from "@/services/admin";
 import {
   ativarProvedor,
   conectarOpenAI,
@@ -253,6 +264,15 @@ function SeletorModelo({
 }
 type EditExtra = { item: string; unidade: string; usd: string; modo: string };
 
+const CAPACIDADES_MARCAVEIS: { categoria: Categoria; rotulo: string }[] = [
+  { categoria: "texto", rotulo: "Texto" },
+  { categoria: "imagem", rotulo: "Imagem" },
+  { categoria: "audio", rotulo: "Áudio e transcrição" },
+  { categoria: "voz", rotulo: "Voz" },
+  { categoria: "visao", rotulo: "Leitura de imagem" },
+  { categoria: "raciocinio", rotulo: "Raciocínio" },
+];
+
 export function AdminIaProvedores() {
   const [central, setCentral] = useState<CentralIa | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -296,6 +316,46 @@ export function AdminIaProvedores() {
   const [editCategorias, setEditCategorias] = useState<string[]>([]);
   const [editExtras, setEditExtras] = useState<EditExtra[]>([]);
   const [confirmandoPreco, setConfirmandoPreco] = useState(false);
+
+  // Modelo que o agente do WhatsApp usa (configuração própria, separada do CEO)
+  const [modeloAtendimento, setModeloAtendimento] = useState("");
+  const [provedorAtendimento, setProvedorAtendimento] = useState("openai");
+  const [verTodos, setVerTodos] = useState(false);
+
+  const carregarAtendimento = useCallback(async () => {
+    const r = (await adminAcao("wa_agente_ler")) as unknown as {
+      ok: boolean;
+      provedor?: string;
+      modelo?: string;
+    };
+    if (!r.ok) return;
+    setProvedorAtendimento(r.provedor ?? "openai");
+    setModeloAtendimento(r.modelo ?? "");
+  }, []);
+
+  useEffect(() => {
+    void carregarAtendimento().catch(() => undefined);
+  }, [carregarAtendimento]);
+
+  const handleTrocarAtendimento = async (modelo: string) => {
+    setOcupado("atendimento");
+    try {
+      for (const [nome, valor] of [
+        ["WA_AGENT_PROVIDER", "openai"],
+        ["WA_AGENT_MODEL", modelo],
+      ]) {
+        const r = await adminAcao("chave_salvar", { nome, valor });
+        if (!r.ok) {
+          toast.error("Não foi possível salvar o modelo do atendimento.");
+          return;
+        }
+      }
+      toast.success(`Atendimento passa a usar ${modelo}.`);
+      await carregarAtendimento();
+    } finally {
+      setOcupado(null);
+    }
+  };
 
   // Carrega estado da Central de IA
   const carregar = useCallback(async () => {
@@ -577,12 +637,18 @@ export function AdminIaProvedores() {
   const handleAbrirEditarModelo = (m: LinhaCatalogo) => {
     setModeloEditando(m);
     setEditRotulo(m.rotulo ?? m.id);
-    setEditPrecoIn(m.usd_in_mtok === null ? "" : String(m.usd_in_mtok).replace(".", ","));
-    setEditPrecoOut(m.usd_out_mtok === null ? "" : String(m.usd_out_mtok).replace(".", ","));
+    // Sem preço cadastrado, sugere o oficial: quem salva confirma.
+    const oficial = precoOficial(m.id);
+    const entrada = m.usd_in_mtok ?? oficial?.entrada ?? null;
+    const saida = m.usd_out_mtok ?? oficial?.saida ?? null;
+    setEditPrecoIn(entrada === null ? "" : String(entrada).replace(".", ","));
+    setEditPrecoOut(saida === null ? "" : String(saida).replace(".", ","));
     setEditAtivo(m.ativo);
     setEditContexto(m.contextoTokens === null ? "" : String(m.contextoTokens));
     setEditSaidaMax(m.saidaMaxTokens === null ? "" : String(m.saidaMaxTokens));
-    setEditFonte(m.precoFonte ?? "");
+    setEditFonte(
+      m.precoFonte ?? (oficial ? `${PRECOS_FONTE}, consultado em ${PRECOS_CONSULTADOS_EM}` : ""),
+    );
     setEditCategorias(m.categorias);
     setEditExtras(
       m.precosExtra.map((p) => ({
@@ -729,9 +795,67 @@ export function AdminIaProvedores() {
       ? "Há uma chave no ambiente do servidor, ainda não verificada. Clique em “Salvar e verificar” (com o campo vazio usa essa chave; colando outra, ela vai para o cofre)."
       : "Cole a chave e clique em “Salvar e verificar”.";
 
+  const linhaFoco = linhasOpenAI.find((l) => l.id === (modeloPadrao || modeloAtendimento)) ?? null;
+
+  const linhasPrincipais = useMemo(() => {
+    const recomendados = MODELOS_RECOMENDADOS as readonly string[];
+    const posicao = (id: string) => {
+      const i = recomendados.indexOf(id);
+      return i < 0 ? recomendados.length : i;
+    };
+    return linhasOpenAI
+      .filter((l) => l.ativo || recomendados.includes(l.id) || l.id === modeloAtendimento)
+      .sort((a, b) => posicao(a.id) - posicao(b.id) || a.id.localeCompare(b.id));
+  }, [linhasOpenAI, modeloAtendimento]);
+  const linhasVisiveis = verTodos ? paginaAtual.itens : linhasPrincipais;
+
+  // Opções do atendimento: os modelos atuais que a chave enxerga, mais o que já está em uso.
+  const opcoesAtendimento: string[] = MODELOS_RECOMENDADOS.filter((id) =>
+    linhasOpenAI.some((l) => l.id === id),
+  );
+  if (modeloAtendimento && !opcoesAtendimento.includes(modeloAtendimento))
+    opcoesAtendimento.push(modeloAtendimento);
+  const custoResposta = modeloAtendimento ? estimarRespostaUsd(modeloAtendimento) : null;
+
+  const configurados = central?.disponivel ? central.modelos.filter((m) => m.ativo).length : 0;
+
+  const alternarCapacidadeDoModelo = async (linha: LinhaCatalogo, categoria: Categoria) => {
+    const marcada = linha.categorias.includes(categoria);
+    const categorias = marcada
+      ? linha.categorias.filter((c) => c !== categoria)
+      : [...linha.categorias, categoria];
+    if (categorias.length === 0) {
+      toast.error("O modelo precisa de ao menos uma capacidade.");
+      return;
+    }
+    await executar(
+      `cat-${linha.id}`,
+      () =>
+        salvarModeloIa({
+          id: linha.id,
+          ativo: linha.ativo,
+          usd_in_mtok: linha.usd_in_mtok,
+          usd_out_mtok: linha.usd_out_mtok,
+          rotulo: linha.rotulo ?? linha.id,
+          precos_extra: linha.precosExtra,
+          categorias,
+        }),
+      "Capacidades atualizadas.",
+    );
+  };
+
+  const cartao = "rounded-2xl border border-[#20242E] bg-[#12141A] p-5 shadow-sm";
+  const campo =
+    "h-10 w-full rounded-lg border border-[#252936] bg-[#0E1015] px-3 text-xs text-white focus:border-[#F97316] focus:outline-none focus:ring-1 focus:ring-[#F97316] disabled:opacity-60";
+  const botao =
+    "inline-flex items-center gap-1.5 rounded-lg border border-[#2B303C] bg-[#161820] px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white disabled:opacity-50";
+  const interruptor = (ligado: boolean) =>
+    `relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${ligado ? "bg-[#F97316]" : "bg-slate-700"}`;
+  const bolinha = (ligado: boolean) =>
+    `absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-transform ${ligado ? "translate-x-[22px]" : "translate-x-0.5"}`;
+
   return (
-    <div className="space-y-6 text-slate-100 pb-12">
-      {/* ───────────────────────────── BREADCRUMBS ───────────────────────────── */}
+    <div className="space-y-5 text-slate-100 pb-12">
       <nav
         className="flex items-center gap-2 text-xs font-medium text-slate-400"
         aria-label="Breadcrumb"
@@ -742,273 +866,186 @@ export function AdminIaProvedores() {
         <span className="text-white font-semibold">Provedores & Modelos</span>
       </nav>
 
-      {/* ───────────────────────────── CABEÇALHO & INDICADORES SUPERIORES ───────────────────────────── */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-        {/* Título */}
+      <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex items-start gap-3.5">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/15 text-[#F97316] border border-[#F97316]/30 shadow-lg shadow-[#F97316]/10">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#F97316]/30 bg-[#F97316]/15 text-[#F97316]">
             <Cpu className="h-6 w-6" />
           </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">Provedores & Modelos</h1>
             <p className="mt-1 text-xs text-slate-400">
-              Configure e gerencie os provedores de IA, modelos, preços e limites para todo o
-              ecossistema.
+              Conecte provedores, escolha modelos e defina rapidamente as capacidades de cada um.
             </p>
           </div>
         </div>
 
-        {/* 3 Indicadores Superiores */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full lg:w-auto">
-          {/* Card 1: Provedores ativos */}
-          <div className="flex items-center gap-3.5 rounded-xl border border-[#20242E] bg-[#12141A] p-3.5 min-w-[190px] shadow-sm">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-400">
-              <Layers className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-400">Provedores ativos</p>
-              <p className="text-xl font-bold text-white tracking-tight leading-none mt-1">
-                {provedoresAtivosCount}
-              </p>
-              <p className="text-[10px] text-slate-500 mt-0.5">de 2 integrados</p>
-            </div>
-          </div>
-
-          {/* Card 2: Custo hoje */}
-          <div className="flex items-center gap-3.5 rounded-xl border border-[#20242E] bg-[#12141A] p-3.5 min-w-[210px] shadow-sm">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
-              <DollarSign className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-400">Custo hoje</p>
-              <div className="flex items-center gap-2 mt-1">
-                <span className="text-xl font-bold text-white tracking-tight leading-none">
-                  {custoHojeStr}
-                </span>
-                <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-400">
-                  {gasto
-                    ? percentualDoTeto(gasto.dia, Number(limiteDiario.replace(",", ".")) || 0)
-                    : 0}
-                  %
-                </span>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            {
+              rotulo: "Provedores ativos",
+              valor: String(provedoresAtivosCount),
+              icone: <Layers className="h-5 w-5" />,
+              cor: "bg-blue-500/10 text-blue-400",
+            },
+            {
+              rotulo: "Modelos configurados",
+              valor: String(configurados),
+              icone: <Cpu className="h-5 w-5" />,
+              cor: "bg-emerald-500/10 text-emerald-400",
+            },
+            {
+              rotulo: "Última sincronização",
+              valor: openaiEstado?.catalogo_sincronizado_em
+                ? new Date(openaiEstado.catalogo_sincronizado_em).toLocaleString("pt-BR", {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                  })
+                : "nunca",
+              icone: <RefreshCw className="h-5 w-5" />,
+              cor: "bg-[#F97316]/10 text-[#F97316]",
+            },
+          ].map((c) => (
+            <div
+              key={c.rotulo}
+              className="flex min-w-[190px] items-center gap-3 rounded-xl border border-[#20242E] bg-[#12141A] p-3.5"
+            >
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${c.cor}`}
+              >
+                {c.icone}
               </div>
-              <p className="text-[10px] text-slate-500 mt-0.5">de US$ {limiteDiario}</p>
-            </div>
-          </div>
-
-          {/* Card 3: Custo este mês */}
-          <div className="flex items-center gap-3.5 rounded-xl border border-[#20242E] bg-[#12141A] p-3.5 min-w-[220px] shadow-sm">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#F97316]/10 text-[#F97316]">
-              <BarChart3 className="h-5 w-5" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-[11px] font-medium text-slate-400">Custo este mês</p>
-              <p className="text-xl font-bold text-white tracking-tight leading-none mt-1">
-                {custoMesStr}
-              </p>
-              <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1">
-                <span>de US$ {limiteMensal}</span>
-                <span className="font-semibold text-slate-400">{percentualMes}%</span>
-              </div>
-              <div className="mt-1 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[#F97316] transition-all duration-500"
-                  style={{ width: `${percentualMes}%` }}
-                />
+              <div>
+                <p className="text-[11px] font-medium text-slate-400">{c.rotulo}</p>
+                <p className="mt-1 text-base font-bold leading-none text-white">{c.valor}</p>
               </div>
             </div>
-          </div>
+          ))}
         </div>
       </div>
 
-      {/* ───────────────────────────── SELEÇÃO VISUAL DE PROVEDORES (6 CARDS) ───────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        {PROVEDORES_GRID.map((p) => {
-          const selecionado = provedorSelecionado === p.id;
-          const ativo =
-            p.id === "openai"
-              ? Boolean(openaiEstado?.ativo)
-              : p.id === "anthropic"
-                ? Boolean(anthropicEstado?.ativo)
-                : p.ativoDefault;
+      {erro && (
+        <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+          {erro}
+        </p>
+      )}
+      {carregando && !central && (
+        <p className="text-xs text-slate-400">
+          <Loader2 className="mr-2 inline h-4 w-4 animate-spin" /> Carregando…
+        </p>
+      )}
 
-          return (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setProvedorSelecionado(p.id)}
-              className={`relative flex flex-col items-start rounded-xl border p-3.5 text-left transition-all duration-150 ${
-                selecionado
-                  ? "border-[#F97316] bg-[#161820] shadow-md shadow-[#F97316]/10 ring-1 ring-[#F97316]"
-                  : "border-[#1F232C] bg-[#111317] hover:border-slate-700 hover:bg-[#14161C]"
-              }`}
-            >
-              <div className="flex w-full items-center justify-between">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1A1D24] text-white">
-                  {p.id === "openai" && <OpenAILogo className="h-5 w-5 text-emerald-400" />}
-                  {p.id === "anthropic" && <AnthropicLogo className="h-5 w-5 text-amber-200" />}
-                  {p.id === "google" && <GoogleLogo className="h-5 w-5" />}
-                  {p.id === "openrouter" && <OpenRouterLogo className="h-5 w-5 text-sky-400" />}
-                  {p.id === "deepseek" && <DeepSeekLogo className="h-5 w-5 text-blue-400" />}
-                  {p.id === "groq" && <GroqLogo className="h-5 w-5" />}
-                </div>
-
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${
-                    ativo
-                      ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                      : "bg-slate-800 text-slate-400 border-slate-700"
-                  }`}
-                >
-                  {ativo
-                    ? "Ativo"
-                    : p.id === "openai" || p.id === "anthropic"
-                      ? "Inativo"
-                      : "Em breve"}
-                </span>
-              </div>
-
-              <div className="mt-3">
-                <p className="text-sm font-bold text-white">{p.nome}</p>
-                <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-[130px]">
-                  {p.subtitulo}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ───────────────────────────── PAINEL DO PROVEDOR OPENAI ───────────────────────────── */}
-      {provedorSelecionado === "openai" ? (
-        <div className="space-y-6">
-          {/* Header do Provedor Selecionado */}
-          <div className="flex flex-col gap-4 rounded-2xl border border-[#20242E] bg-[#12141A] p-5 md:flex-row md:items-center md:justify-between shadow-sm">
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#10A37F] text-white shadow-md shadow-[#10A37F]/25">
-                <OpenAILogo className="h-7 w-7" />
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-white">OpenAI</h2>
-                <p className="text-xs text-slate-400">
-                  Modelos GPT para texto, visão, multimodal e ferramentas.
-                </p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <span className="rounded bg-[#1A1D25] border border-slate-700/60 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                    📄 Texto
-                  </span>
-                  <span className="rounded bg-[#1A1D25] border border-slate-700/60 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                    👁️ Visão
-                  </span>
-                  <span className="rounded bg-[#1A1D25] border border-slate-700/60 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                    🖼️ Imagem
-                  </span>
-                  <span className="rounded bg-[#1A1D25] border border-slate-700/60 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                    🎙️ Áudio
-                  </span>
-                  <span className="rounded bg-[#1A1D25] border border-slate-700/60 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                    🔧 Ferramentas
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
-                  openaiEstado?.ativo
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                    : "border-slate-700 bg-slate-800 text-slate-400"
+      <section className={cartao}>
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
+          <PlugZap className="h-4 w-4 text-[#F97316]" /> Escolha o provedor
+        </h2>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+          {PROVEDORES_GRID.map((p) => {
+            const selecionado = provedorSelecionado === p.id;
+            const estado =
+              p.id === "openai" ? openaiEstado : p.id === "anthropic" ? anthropicEstado : null;
+            const integrado = p.id === "openai" || p.id === "anthropic";
+            const situacao = !integrado
+              ? "Em breve"
+              : estado?.ativo
+                ? "Ativo"
+                : estado?.chave.origem
+                  ? "Inativo"
+                  : "Não configurado";
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={selecionado}
+                onClick={() => setProvedorSelecionado(p.id)}
+                className={`relative flex items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
+                  selecionado
+                    ? "border-[#F97316] bg-[#161820] ring-1 ring-[#F97316]"
+                    : "border-[#1F232C] bg-[#111317] hover:border-slate-700"
                 }`}
               >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${openaiEstado?.ativo ? "bg-emerald-400" : "bg-slate-500"}`}
-                />
-                {openaiEstado?.ativo ? "Provedor ativo" : "Provedor inativo"}
-              </span>
-
-              <a
-                href="https://platform.openai.com/docs"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2B303C] bg-[#161820] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white transition-colors"
-              >
-                Documentação <ExternalLink className="h-3 w-3" />
-              </a>
-
-              <button
-                type="button"
-                disabled={Boolean(ocupado)}
-                onClick={handleTestarConexao}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2B303C] bg-[#161820] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white transition-colors disabled:opacity-50"
-              >
-                {ocupado === "testar" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1A1D24] text-white">
+                  {p.id === "openai" && <OpenAILogo className="h-6 w-6 text-emerald-400" />}
+                  {p.id === "anthropic" && <AnthropicLogo className="h-6 w-6 text-amber-200" />}
+                  {p.id === "google" && <GoogleLogo className="h-6 w-6" />}
+                  {p.id === "openrouter" && <OpenRouterLogo className="h-6 w-6 text-sky-400" />}
+                  {p.id === "deepseek" && <DeepSeekLogo className="h-6 w-6 text-blue-400" />}
+                  {p.id === "groq" && <GroqLogo className="h-6 w-6" />}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-white">{p.nome}</p>
+                  <span
+                    className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      situacao === "Ativo"
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : situacao === "Em breve"
+                          ? "bg-sky-500/10 text-sky-300"
+                          : "bg-slate-800 text-slate-400"
+                    }`}
+                  >
+                    {situacao}
+                  </span>
+                </div>
+                {selecionado && (
+                  <CheckCircle2 className="absolute right-2.5 top-2.5 h-4 w-4 text-[#F97316]" />
                 )}
-                Teste de conexão
               </button>
+            );
+          })}
+        </div>
+      </section>
 
-              <button
-                type="button"
-                disabled={Boolean(ocupado)}
-                onClick={() => handleToggleProvedor("openai", !openaiEstado?.ativo)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-[#F97316]/20 transition-all disabled:opacity-60"
-              >
-                {openaiEstado?.ativo ? "Desativar provedor" : "Ativar provedor"}
-              </button>
-            </div>
-          </div>
-
-          {/* Grid de Configurações: API (Esquerda) e Globais (Direita) */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Card Esquerdo: Configuração da API */}
-            <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-6 shadow-sm space-y-5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F97316]/15 text-[#F97316]">
-                  <KeyRound className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white">Configuração da API</h3>
-                  <p className="text-[11px] text-slate-400">
-                    Adicione sua chave da OpenAI de forma segura.
-                  </p>
-                </div>
-              </div>
-
-              {/* Campo: Chave da API */}
+      {provedorSelecionado === "openai" ? (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <section className={`${cartao} space-y-4`}>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <KeyRound className="h-4 w-4 text-[#F97316]" /> Conexão do provedor
+              </h3>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-slate-300">Chave da API</label>
-                <div className="relative">
-                  {/* type="password" */}
-                  <input
-                    type={verChave ? "text" : "password"}
-                    autoComplete="off"
-                    value={chave}
-                    onChange={(e) => setChave(e.target.value)}
-                    placeholder={
-                      openaiEstado?.chave.origem === "cofre"
-                        ? (openaiEstado.chave.mascarada ?? "Chave salva no cofre")
-                        : openaiEstado?.chave.origem === "ambiente"
-                          ? "Chave do ambiente do servidor (não exibida)"
-                          : "sk-proj-..."
-                    }
-                    className="h-10 w-full rounded-lg border border-[#252936] bg-[#0E1015] px-3 pr-10 font-mono text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none focus:ring-1 focus:ring-[#F97316]"
-                  />
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    {/* type="password" */}
+                    <input
+                      type={verChave ? "text" : "password"}
+                      autoComplete="off"
+                      value={chave}
+                      onChange={(e) => setChave(e.target.value)}
+                      placeholder={
+                        openaiEstado?.chave.origem === "cofre"
+                          ? (openaiEstado.chave.mascarada ?? "Chave salva no cofre")
+                          : openaiEstado?.chave.origem === "ambiente"
+                            ? "Chave do ambiente do servidor (não exibida)"
+                            : "sk-proj-..."
+                      }
+                      className={`${campo} pr-10 font-mono`}
+                    />
+                    <button
+                      type="button"
+                      aria-label={verChave ? "Ocultar chave" : "Mostrar chave digitada"}
+                      onClick={() => setVerChave(!verChave)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                    >
+                      {verChave ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setVerChave(!verChave)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                    disabled={Boolean(ocupado)}
+                    onClick={handleTestarConexao}
+                    className="whitespace-nowrap rounded-lg border border-[#F97316]/60 bg-[#F97316]/10 px-3 text-xs font-semibold text-[#F97316] hover:bg-[#F97316]/20 disabled:opacity-50"
                   >
-                    {verChave ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {ocupado === "conectar" || ocupado === "testar" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      "Salvar e verificar"
+                    )}
                   </button>
                 </div>
               </div>
 
-              {/* Status de Conexão (estado real devolvido pelo servidor) */}
               <div
-                className={`flex items-center justify-between rounded-xl border p-3.5 ${
+                className={`flex items-start gap-2 rounded-lg border p-3 ${
                   conexaoInfo.tom === "ok"
                     ? "border-emerald-500/30 bg-emerald-500/10"
                     : conexaoInfo.tom === "erro"
@@ -1016,558 +1053,317 @@ export function AdminIaProvedores() {
                       : "border-slate-700 bg-slate-800/40"
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  {conexaoInfo.tom === "ok" ? (
-                    <CheckCircle className="h-5 w-5 text-emerald-400 shrink-0" />
-                  ) : (
-                    <AlertCircle
-                      className={`h-5 w-5 shrink-0 ${conexaoInfo.tom === "erro" ? "text-red-400" : "text-slate-400"}`}
-                    />
-                  )}
-                  <div>
-                    <p className="text-xs font-bold text-white">{conexaoInfo.rotulo}</p>
-                    <p className="text-[11px] text-slate-400">
-                      {openaiEstado?.conexao_detalhe ?? mensagemConexao}
-                      {openaiEstado?.conexao_verificada_em
-                        ? ` · ${new Date(openaiEstado.conexao_verificada_em).toLocaleString("pt-BR")}`
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={Boolean(ocupado)}
-                  onClick={handleTestarConexao}
-                  className="rounded-lg border border-[#F97316]/50 bg-transparent px-3 py-1.5 text-xs font-semibold text-[#F97316] hover:bg-[#F97316]/10 transition-colors disabled:opacity-50"
-                >
-                  {ocupado === "conectar" || ocupado === "testar" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    "Salvar e verificar"
-                  )}
-                </button>
-              </div>
-
-              {/* Campo: Organização (opcional) */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Organização (opcional)</label>
-                <input
-                  type="text"
-                  value={organizacao}
-                  disabled
-                  onChange={(e) => setOrganizacao(e.target.value)}
-                  placeholder="org-xxxxxxxxx"
-                  className="h-10 w-full rounded-lg border border-[#252936] bg-[#0E1015] px-3 font-mono text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none focus:ring-1 focus:ring-[#F97316]"
-                />
-                <p className="text-[11px] text-slate-500">
-                  Em breve: ainda não é enviado à OpenAI.
-                </p>
-              </div>
-            </div>
-
-            {/* Card Direito: Configurações Globais */}
-            <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-6 shadow-sm space-y-5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F97316]/15 text-[#F97316]">
-                  <Sliders className="h-4 w-4" />
-                </div>
+                {conexaoInfo.tom === "ok" ? (
+                  <CheckCircle className="h-4 w-4 shrink-0 text-emerald-400" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
                 <div>
-                  <h3 className="text-sm font-bold text-white">Configurações globais</h3>
+                  <p className="text-xs font-bold text-white">{conexaoInfo.rotulo}</p>
                   <p className="text-[11px] text-slate-400">
-                    Defina limites de uso e comportamento para toda a plataforma.
+                    {openaiEstado?.conexao_detalhe ?? mensagemConexao}
                   </p>
                 </div>
               </div>
 
-              {/* Limites e modelos */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Limite diário */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Limite diário (US$)</label>
-                  <input
-                    type="text"
-                    value={limiteDiario}
-                    onChange={(e) => setLimiteDiario(e.target.value)}
-                    onBlur={handleSalvarLimites}
-                    className="h-10 w-full rounded-lg border border-[#252936] bg-[#0E1015] px-3 font-mono text-xs text-white focus:border-[#F97316] focus:outline-none focus:ring-1 focus:ring-[#F97316]"
-                  />
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Organização (opcional)</label>
+                <input type="text" disabled placeholder="Ex.: org-123456" className={campo} />
+                <p className="text-[11px] text-slate-500">
+                  Em breve: ainda não é enviado à OpenAI.
+                </p>
+              </div>
 
-                {/* Limite mensal */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Limite mensal (US$)</label>
-                  <input
-                    type="text"
-                    value={limiteMensal}
-                    onChange={(e) => setLimiteMensal(e.target.value)}
-                    onBlur={handleSalvarLimites}
-                    className="h-10 w-full rounded-lg border border-[#252936] bg-[#0E1015] px-3 font-mono text-xs text-white focus:border-[#F97316] focus:outline-none focus:ring-1 focus:ring-[#F97316]"
-                  />
-                </div>
+              <button
+                type="button"
+                disabled={Boolean(ocupado)}
+                onClick={() => handleToggleProvedor("openai", !openaiEstado?.ativo)}
+                className={`${botao} w-full justify-center`}
+              >
+                {openaiEstado?.ativo ? "Desativar provedor" : "Ativar provedor"}
+              </button>
+            </section>
 
-                {/* Modelo padrão */}
+            <section className={`${cartao} space-y-4`}>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <Layers className="h-4 w-4 text-[#F97316]" /> Configuração do modelo
+              </h3>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">
+                  Atendimento no WhatsApp
+                </label>
+                <select
+                  value={modeloAtendimento}
+                  disabled={Boolean(ocupado) || !modeloAtendimento}
+                  onChange={(e) => void handleTrocarAtendimento(e.target.value)}
+                  className={campo}
+                >
+                  {!modeloAtendimento && <option value="">indisponível</option>}
+                  {opcoesAtendimento.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+                {custoResposta !== null && (
+                  <p className="text-[11px] text-emerald-400">
+                    Estimativa: {formatarUsd(custoResposta)} por resposta ·{" "}
+                    {formatarUsd(custoResposta * 8)} por atendimento de 8 respostas
+                  </p>
+                )}
+                {provedorAtendimento === "anthropic" && (
+                  <p className="text-[11px] text-amber-300">
+                    O atendimento está na Anthropic. Escolher um modelo aqui passa para a OpenAI.
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Modelo padrão</label>
+                  <label className="text-xs font-medium text-slate-300">Modelo principal</label>
                   <SeletorModelo
                     valor={modeloPadrao}
                     opcoes={opcoesCeo}
                     ocupado={Boolean(ocupado)}
-                    vazio="Habilite e precifique um modelo de texto"
+                    vazio="Habilite um modelo"
                     onTrocar={(v) => void handleTrocarModelo("modelo_padrao", v)}
                   />
-                  <p className="text-[10px] text-slate-500">Modelo padrão para agentes em geral.</p>
                 </div>
-
-                {/* Modelo do CEO Mestre */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-300">Modelo do CEO Mestre</label>
                   <SeletorModelo
                     valor={modeloCeo}
                     opcoes={opcoesCeo}
                     ocupado={Boolean(ocupado)}
-                    vazio="Habilite e precifique um modelo de texto"
+                    vazio="Habilite um modelo"
                     onTrocar={(v) => void handleTrocarModelo("modelo_ceo", v)}
                   />
-                  <p className="text-[10px] text-slate-500">
-                    {opcoesCeo.length === 0
-                      ? "Nenhum modelo elegível ainda: na tabela abaixo, informe o preço e habilite um modelo de texto."
-                      : "Só modelos de texto com ferramentas, habilitados e com preço. Não é trocado automaticamente."}
-                  </p>
                 </div>
               </div>
-
-              {/* Capacidades independentes */}
-              <div className="space-y-3 border-t border-[#1F232D] pt-4">
+              {opcoesCeo.length === 0 && (
+                <p className="text-[11px] text-slate-500">
+                  Nenhum modelo elegível ainda: habilite um modelo de texto na lista abaixo.
+                </p>
+              )}
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={fallbackAtivo}
+                  aria-label="Fallback automático"
+                  disabled={Boolean(ocupado)}
+                  onClick={() => void handleToggleFallback()}
+                  className={interruptor(fallbackAtivo)}
+                >
+                  <span className={bolinha(fallbackAtivo)} />
+                </button>
                 <div>
-                  <p className="text-xs font-semibold text-white">Modelos por capacidade</p>
-                  <p className="text-[10px] text-slate-400">
-                    Cada capacidade é independente. Só aparecem modelos habilitados da categoria
-                    certa; nenhuma é ligada sozinha.
+                  <p className="text-xs font-semibold text-white">Fallback automático</p>
+                  <p className="text-[11px] text-slate-400">
+                    Do CEO: usa Claude Haiku se a OpenAI falhar.
                   </p>
-                </div>
-                {!catalogoMigrado && (
-                  <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-300">
-                    Disponível após a publicação do catálogo completo (migration pendente de
-                    autorização).
-                  </p>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {CAPACIDADES.map((cap) => (
-                    <div key={cap} className="space-y-1.5">
-                      <label className="text-xs font-medium text-slate-300">
-                        {ROTULO_CAPACIDADE[cap]}
-                      </label>
-                      <SeletorModelo
-                        valor={porCapacidade[cap] ?? ""}
-                        opcoes={opcoesCapacidade(cap)}
-                        ocupado={Boolean(ocupado) || !catalogoMigrado}
-                        vazio="Nenhum modelo habilitado nesta categoria"
-                        limpavel
-                        onTrocar={(v) => void handleTrocarCapacidade(cap, v)}
-                      />
-                    </div>
-                  ))}
                 </div>
               </div>
+            </section>
 
-              {/* Fallback autorizado & registro de eventos */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-[#1F232D] pt-4">
-                {/* Fallback automático */}
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={fallbackAtivo}
-                    disabled={Boolean(ocupado)}
-                    onClick={() => void handleToggleFallback()}
-                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
-                      fallbackAtivo ? "bg-[#F97316]" : "bg-slate-700"
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-transform ${
-                        fallbackAtivo ? "translate-x-[22px]" : "translate-x-0.5"
+            <section className={`${cartao} space-y-4`}>
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Zap className="h-4 w-4 text-[#F97316]" /> O que este modelo pode fazer?
+                </h3>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {linhaFoco
+                    ? `${linhaFoco.id}: define em quais seletores ele aparece.`
+                    : "Atualize os modelos para marcar as capacidades."}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {CAPACIDADES_MARCAVEIS.map((c) => {
+                  const marcada = linhaFoco?.categorias.includes(c.categoria) ?? false;
+                  return (
+                    <button
+                      key={c.categoria}
+                      type="button"
+                      aria-pressed={marcada}
+                      disabled={!linhaFoco || !catalogoMigrado || Boolean(ocupado)}
+                      onClick={() =>
+                        linhaFoco && void alternarCapacidadeDoModelo(linhaFoco, c.categoria)
+                      }
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-xs font-semibold disabled:opacity-50 ${
+                        marcada
+                          ? "border-[#F97316] bg-[#F97316]/10 text-white"
+                          : "border-[#252936] bg-[#0E1015] text-slate-400"
                       }`}
-                    />
-                  </button>
-                  <div>
-                    <p className="text-xs font-semibold text-white">Fallback automático</p>
-                    <p className="text-[10px] text-slate-400">
-                      Claude Haiku só em falha transitória da OpenAI.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Registro de eventos: sempre ativo (auditoria), não é uma opção */}
-                <div className="flex items-center gap-3">
-                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-400">
-                    Sempre ativo
-                  </span>
-                  <div>
-                    <p className="text-xs font-semibold text-white">Histórico de alterações</p>
-                    <p className="text-[10px] text-slate-400">
-                      Toda mudança fica registrada (veja abaixo).
-                    </p>
-                  </div>
-                </div>
+                    >
+                      {c.rotulo}
+                      <span
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded ${
+                          marcada ? "bg-[#F97316] text-white" : "border border-slate-600"
+                        }`}
+                      >
+                        {marcada && <Check className="h-3 w-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-
-              {/* Alert Info Box (Cofre AES-256-GCM) */}
-              <div className="flex items-center gap-2.5 rounded-xl border border-blue-500/25 bg-blue-500/10 p-3 text-xs text-blue-300">
-                <Info className="h-4 w-4 shrink-0 text-blue-400" />
-                <span>
-                  As chaves são armazenadas de forma segura no{" "}
-                  <strong className="underline text-blue-200">cofre AES-256-GCM</strong>. Apenas o
-                  Super Admin pode gerenciar.
-                </span>
-              </div>
-            </div>
+              <p className="text-[11px] text-slate-500">
+                Ferramentas: {linhaFoco?.chatCeo ? "compatível" : "não identificado"} (vem do
+                próprio modelo).
+              </p>
+            </section>
           </div>
 
-          {/* ───────────────────────────── CATÁLOGO DE MODELOS (DINÂMICO) ───────────────────────────── */}
-          <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-6 shadow-sm space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F97316]/15 text-[#F97316]">
-                  <Cpu className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white">Modelos disponíveis</h3>
-                  <p className="text-[11px] text-slate-400">
-                    Catálogo lido da API da OpenAI para a sua chave. Preços em US$ por 1M de tokens
-                    (ou na unidade indicada).
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={Boolean(ocupado)}
-                onClick={() => void handleSincronizar()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2B303C] bg-[#161820] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white transition-colors disabled:opacity-50"
-              >
-                {ocupado === "sincronizar" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-                Atualizar modelos
-              </button>
-            </div>
-
-            {/* Resumo e última sincronização */}
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-              <span className="rounded-full border border-slate-700 bg-slate-800/60 px-2.5 py-1">
-                {resumoCatalogo.total} no catálogo
-              </span>
-              <span className="rounded-full border border-slate-700 bg-slate-800/60 px-2.5 py-1">
-                {resumoCatalogo.disponiveis} disponíveis na API
-              </span>
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-400">
-                {resumoCatalogo.habilitados} habilitados
-              </span>
-              <span className="rounded-full border border-slate-700 bg-slate-800/60 px-2.5 py-1">
-                {resumoCatalogo.homologados} homologados
-              </span>
-              <span className="ml-auto">
-                Última sincronização:{" "}
-                {openaiEstado?.catalogo_sincronizado_em
-                  ? new Date(openaiEstado.catalogo_sincronizado_em).toLocaleString("pt-BR")
-                  : "nunca sincronizado"}
-              </span>
-            </div>
-
-            {!catalogoMigrado && (
-              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-300">
-                O catálogo completo ainda não foi publicado no banco. A classificação abaixo é
-                inferida do ID neste navegador e a sincronização completa fica indisponível até a
-                migration ser autorizada.
-              </p>
-            )}
-
-            {/* Busca e filtros */}
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-              <input
-                type="search"
-                value={busca}
-                onChange={(e) => {
-                  setBusca(e.target.value);
-                  setPagina(1);
-                }}
-                placeholder="Buscar por nome ou ID…"
-                className="h-9 w-full rounded-lg border border-[#252936] bg-[#0E1015] px-3 text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none lg:max-w-xs"
-              />
-              <select
-                value={filtroStatus}
-                onChange={(e) => {
-                  setFiltroStatus(e.target.value as FiltroStatus);
-                  setPagina(1);
-                }}
-                className="h-9 rounded-lg border border-[#252936] bg-[#0E1015] px-3 text-xs text-white focus:border-[#F97316] focus:outline-none"
-              >
-                <option value="todos">Todos os status</option>
-                <option value="habilitados">Habilitados</option>
-                <option value="desabilitados">Desabilitados</option>
-                <option value="sem_preco">Preço não configurado</option>
-                <option value="novos">Novos (7 dias)</option>
-                <option value="indisponiveis">Indisponíveis</option>
-              </select>
-              <span className="text-[11px] text-slate-400">
-                {linhasFiltradas.length} de {resumoCatalogo.total} modelos
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {(["todas", ...CATEGORIAS] as const).map((c) => (
+          <section className={`${cartao} space-y-3`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <Cpu className="h-4 w-4 text-[#F97316]" /> Modelos disponíveis
+              </h3>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setVerTodos(!verTodos)} className={botao}>
+                  {verTodos ? "Só os principais" : `Ver todos (${resumoCatalogo.total})`}
+                </button>
                 <button
-                  key={c}
                   type="button"
-                  onClick={() => {
-                    setFiltroCategoria(c);
+                  disabled={Boolean(ocupado)}
+                  onClick={() => void handleSincronizar()}
+                  className={botao}
+                >
+                  {ocupado === "sincronizar" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  Atualizar modelos
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Preços em US$/1M tok (entrada / saída). Sem preço cadastrado, mostramos o oficial da
+              OpenAI consultado em {PRECOS_CONSULTADOS_EM}.
+            </p>
+
+            {verTodos && (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={busca}
+                  onChange={(e) => {
+                    setBusca(e.target.value);
                     setPagina(1);
                   }}
-                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    filtroCategoria === c
-                      ? "border-[#F97316] bg-[#F97316]/15 text-white"
-                      : "border-slate-700 bg-[#161820] text-slate-300 hover:border-slate-500"
-                  }`}
+                  placeholder="Buscar por nome ou ID…"
+                  className={`${campo} max-w-xs`}
+                />
+                <select
+                  value={filtroStatus}
+                  onChange={(e) => {
+                    setFiltroStatus(e.target.value as FiltroStatus);
+                    setPagina(1);
+                  }}
+                  className={`${campo} !w-auto`}
                 >
-                  {c === "todas" ? "Todos" : ROTULO_CATEGORIA[c]} ({contagemCategoria[c]})
-                </button>
-              ))}
-            </div>
+                  <option value="todos">Todos os status</option>
+                  <option value="habilitados">Habilitados</option>
+                  <option value="desabilitados">Desabilitados</option>
+                  <option value="sem_preco">Preço não configurado</option>
+                  <option value="novos">Novos (7 dias)</option>
+                  <option value="indisponiveis">Indisponíveis</option>
+                </select>
+                <select
+                  value={filtroCategoria}
+                  onChange={(e) => {
+                    setFiltroCategoria(e.target.value as FiltroCategoria);
+                    setPagina(1);
+                  }}
+                  className={`${campo} !w-auto`}
+                >
+                  {(["todas", ...CATEGORIAS] as const).map((c) => (
+                    <option key={c} value={c}>
+                      {c === "todas" ? "Todas as categorias" : ROTULO_CATEGORIA[c]} (
+                      {contagemCategoria[c]})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-            {/* Tabela Responsiva */}
-            <div className="overflow-x-auto rounded-xl border border-[#1E222B]">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#161820] text-slate-400 border-b border-[#1E222B] uppercase tracking-wider text-[10px] font-semibold">
-                  <tr>
-                    <th className="py-3 px-4">Modelo</th>
-                    <th className="py-3 px-4">Categorias</th>
-                    <th className="py-3 px-4">Contexto</th>
-                    <th className="py-3 px-4">Entrada (US$/1M tok)</th>
-                    <th className="py-3 px-4">Saída (US$/1M tok)</th>
-                    <th className="py-3 px-4">Estado</th>
-                    <th className="py-3 px-4">Habilitado</th>
-                    <th className="py-3 px-4 text-right">Ações</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1B1E26] text-slate-200">
-                  {paginaAtual.itens.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="py-8 px-4 text-center text-slate-400">
-                        {resumoCatalogo.total === 0
-                          ? "Nenhum modelo sincronizado ainda. Conecte a chave e use “Atualizar modelos”."
-                          : "Nenhum modelo para este filtro."}
-                      </td>
-                    </tr>
-                  )}
-                  {paginaAtual.itens.map((m) => {
-                    const aberto = expandido === m.id;
-                    const semTokens = m.usd_in_mtok === null && m.usd_out_mtok === null;
-                    const extra = m.precosExtra[0];
-                    return (
-                      <Fragment key={m.id}>
-                        <tr className="hover:bg-[#161820]/60 transition-colors">
-                          <td className="py-3.5 px-4">
-                            <button
-                              type="button"
-                              onClick={() => setExpandido(aberto ? null : m.id)}
-                              aria-expanded={aberto}
-                              className="flex items-center gap-3 text-left"
-                            >
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F97316]/10 text-[#F97316] border border-[#F97316]/20">
-                                <OpenAILogo className="h-4 w-4" />
-                              </div>
-                              <div>
-                                <p className="font-bold text-white font-mono">{m.id}</p>
-                                <p className="text-[11px] text-slate-400">
-                                  {m.rotulo && m.rotulo !== m.id ? m.rotulo : (m.familia ?? "—")}
-                                </p>
-                              </div>
-                              <ChevronRight
-                                className={`h-3.5 w-3.5 text-slate-500 transition-transform ${aberto ? "rotate-90" : ""}`}
-                              />
-                            </button>
-                          </td>
+            <ul className="divide-y divide-[#1B1E26] rounded-xl border border-[#1E222B]">
+              {linhasVisiveis.length === 0 && (
+                <li className="p-6 text-center text-xs text-slate-400">
+                  {resumoCatalogo.total === 0
+                    ? "Nenhum modelo sincronizado ainda. Conecte a chave e use “Atualizar modelos”."
+                    : "Nenhum modelo para este filtro."}
+                </li>
+              )}
+              {linhasVisiveis.map((m) => {
+                const oficial = precoOficial(m.id);
+                const desliga = desligamentoDe(m.id);
+                const entrada = m.usd_in_mtok ?? oficial?.entrada ?? null;
+                const saida = m.usd_out_mtok ?? oficial?.saida ?? null;
+                return (
+                  <li key={m.id} className="flex flex-wrap items-center gap-3 p-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#10A37F] text-white">
+                      <OpenAILogo className="h-4 w-4" />
+                    </div>
+                    <div className="w-44">
+                      <p className="font-mono text-xs font-bold text-white">{m.id}</p>
+                      {desliga && (
+                        <p className="text-[10px] text-amber-300">
+                          Desliga em {desliga.split("-").reverse().join("/")}
+                        </p>
+                      )}
+                      {m.id === modeloAtendimento && (
+                        <p className="text-[10px] text-emerald-400">Atende no WhatsApp</p>
+                      )}
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                      {m.categorias.map((t) => (
+                        <span
+                          key={t}
+                          className="rounded-full bg-[#1A1D24] px-2.5 py-1 text-[10px] font-medium text-slate-300"
+                        >
+                          {ROTULO_CATEGORIA[t]}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="w-40 font-mono text-[11px] text-slate-300">
+                      {entrada === null || saida === null
+                        ? "Preço não configurado"
+                        : `${formatarPrecoMtok(entrada)} / ${formatarPrecoMtok(saida)}`}
+                    </p>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                        m.ativo
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {ROTULO_ESTADO[m.estado]}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={m.ativo}
+                      aria-label={`Habilitar ${m.id}`}
+                      disabled={Boolean(ocupado) || m.disponibilidade === "indisponivel"}
+                      onClick={() => void handleToggleModelo(m)}
+                      className={interruptor(m.ativo)}
+                    >
+                      <span className={bolinha(m.ativo)} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAbrirEditarModelo(m)}
+                      className={botao}
+                    >
+                      <Sliders className="h-3 w-3" /> Configurar
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
 
-                          <td className="py-3.5 px-4">
-                            <div className="flex flex-wrap gap-1">
-                              {m.categorias.slice(0, 3).map((t) => (
-                                <span
-                                  key={t}
-                                  className="rounded bg-[#1A1D24] border border-slate-700/60 px-1.5 py-0.5 text-[10px] font-medium text-slate-300"
-                                >
-                                  {ROTULO_CATEGORIA[t]}
-                                </span>
-                              ))}
-                              {m.categorias.length > 3 && (
-                                <span className="text-[10px] text-slate-500">
-                                  +{m.categorias.length - 3}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-4 font-mono text-slate-300">
-                            {formatarContexto(m.contextoTokens)}
-                          </td>
-
-                          <td className="py-3.5 px-4 font-mono text-slate-200">
-                            {semTokens && extra
-                              ? `US$ ${extra.usd} ${ROTULO_UNIDADE[extra.unidade]}`
-                              : formatarPrecoMtok(m.usd_in_mtok)}
-                          </td>
-                          <td className="py-3.5 px-4 font-mono text-slate-200">
-                            {semTokens ? "—" : formatarPrecoMtok(m.usd_out_mtok)}
-                          </td>
-
-                          <td className="py-3.5 px-4">
-                            <span
-                              className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                                m.estado === "indisponivel"
-                                  ? "border-red-500/40 bg-red-500/10 text-red-400"
-                                  : m.estado === "habilitado" || m.estado === "homologado"
-                                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                                    : m.estado === "sem_preco"
-                                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                                      : "border-slate-700 bg-slate-800 text-slate-300"
-                              }`}
-                            >
-                              {ROTULO_ESTADO[m.estado]}
-                            </span>
-                          </td>
-
-                          <td className="py-3.5 px-4">
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={m.ativo}
-                              aria-label={`Habilitar ${m.id}`}
-                              disabled={Boolean(ocupado) || m.disponibilidade === "indisponivel"}
-                              onClick={() => void handleToggleModelo(m)}
-                              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
-                                m.ativo ? "bg-emerald-500" : "bg-slate-700"
-                              }`}
-                            >
-                              <span
-                                className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-md transition-transform ${
-                                  m.ativo ? "translate-x-[18px]" : "translate-x-0.5"
-                                }`}
-                              />
-                            </button>
-                          </td>
-
-                          <td className="py-3.5 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleAbrirEditarModelo(m)}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#2B303C] bg-[#161820] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-[#F97316]/50 hover:text-white transition-colors"
-                            >
-                              <Sliders className="h-3 w-3" /> Configurar
-                            </button>
-                          </td>
-                        </tr>
-
-                        {aberto && (
-                          <tr className="bg-[#0F1117]">
-                            <td colSpan={8} className="px-4 py-4">
-                              <dl className="grid grid-cols-1 gap-x-8 gap-y-2 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
-                                <div>
-                                  <dt className="text-slate-500">Classificação</dt>
-                                  <dd className="text-slate-200">
-                                    {m.classificacao === "manual"
-                                      ? "Ajustada manualmente"
-                                      : "Inferida do ID — confirme na documentação"}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">Endpoint compatível</dt>
-                                  <dd className="font-mono text-slate-200">{m.endpoint}</dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">Entrada → saída</dt>
-                                  <dd className="text-slate-200">
-                                    {m.modalidadesEntrada.join(", ")} →{" "}
-                                    {m.modalidadesSaida.join(", ")}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">Família / snapshot</dt>
-                                  <dd className="font-mono text-slate-200">
-                                    {m.familia ?? "—"} / {m.snapshot ?? "alias (sem data)"}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">Contexto / saída máxima</dt>
-                                  <dd className="text-slate-200">
-                                    {formatarContexto(m.contextoTokens)} /{" "}
-                                    {formatarContexto(m.saidaMaxTokens)}
-                                    {m.contextoTokens === null && " (não informado)"}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">
-                                    Uso no CEO (texto + ferramentas)
-                                  </dt>
-                                  <dd className="text-slate-200">
-                                    {m.chatCeo ? "Compatível" : "Não compatível"}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">Preço</dt>
-                                  <dd className="text-slate-200">
-                                    {m.semPreco
-                                      ? "Não configurado"
-                                      : `${m.precoOrigem === "manual" ? "Manual" : (m.precoOrigem ?? "Informado")}${
-                                          m.precoAtualizadoEm
-                                            ? ` em ${new Date(m.precoAtualizadoEm).toLocaleDateString("pt-BR")}`
-                                            : ""
-                                        }`}
-                                    {m.precoFonte ? ` — fonte: ${m.precoFonte}` : ""}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">Visto na API</dt>
-                                  <dd className="text-slate-200">
-                                    {m.vistoEm ? new Date(m.vistoEm).toLocaleString("pt-BR") : "—"}
-                                  </dd>
-                                </div>
-                                <div>
-                                  <dt className="text-slate-500">Homologação funcional</dt>
-                                  <dd className="text-slate-200">
-                                    {m.homologadoEm
-                                      ? new Date(m.homologadoEm).toLocaleString("pt-BR")
-                                      : "Não realizada (exige teste pago autorizado)"}
-                                  </dd>
-                                </div>
-                                {m.precosExtra.length > 0 && (
-                                  <div className="sm:col-span-2 lg:col-span-3">
-                                    <dt className="text-slate-500">Preços adicionais</dt>
-                                    <dd className="text-slate-200">
-                                      {m.precosExtra
-                                        .map(
-                                          (p) =>
-                                            `${p.item}: US$ ${p.usd} ${ROTULO_UNIDADE[p.unidade]} (${p.modo})`,
-                                        )
-                                        .join(" · ")}
-                                    </dd>
-                                  </div>
-                                )}
-                              </dl>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Paginação */}
-            {paginaAtual.paginas > 1 && (
+            {verTodos && paginaAtual.paginas > 1 && (
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span>
                   Página {paginaAtual.pagina} de {paginaAtual.paginas}
@@ -1577,7 +1373,7 @@ export function AdminIaProvedores() {
                     type="button"
                     disabled={paginaAtual.pagina <= 1}
                     onClick={() => setPagina(paginaAtual.pagina - 1)}
-                    className="rounded-md border border-[#2B303C] bg-[#161820] px-3 py-1 text-slate-300 hover:text-white disabled:opacity-40"
+                    className={botao}
                   >
                     Anterior
                   </button>
@@ -1585,17 +1381,63 @@ export function AdminIaProvedores() {
                     type="button"
                     disabled={paginaAtual.pagina >= paginaAtual.paginas}
                     onClick={() => setPagina(paginaAtual.pagina + 1)}
-                    className="rounded-md border border-[#2B303C] bg-[#161820] px-3 py-1 text-slate-300 hover:text-white disabled:opacity-40"
+                    className={botao}
                   >
                     Próxima
                   </button>
                 </div>
               </div>
             )}
-          </div>
+          </section>
 
-          {/* ───────────────────────────── HISTÓRICO DE ALTERAÇÕES ───────────────────────────── */}
-          <details className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 shadow-sm">
+          <details className={cartao}>
+            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-bold text-white">
+              <DollarSign className="h-4 w-4 text-[#F97316]" /> Limites de gasto e modelos por
+              função
+              <span className="text-[11px] font-normal text-slate-400">
+                CEO e agentes: hoje {custoHojeStr} · mês {custoMesStr}
+              </span>
+            </summary>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Limite diário (US$)</label>
+                <input
+                  type="text"
+                  value={limiteDiario}
+                  onChange={(e) => setLimiteDiario(e.target.value)}
+                  onBlur={handleSalvarLimites}
+                  className={`${campo} font-mono`}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Limite mensal (US$)</label>
+                <input
+                  type="text"
+                  value={limiteMensal}
+                  onChange={(e) => setLimiteMensal(e.target.value)}
+                  onBlur={handleSalvarLimites}
+                  className={`${campo} font-mono`}
+                />
+              </div>
+              {CAPACIDADES.map((cap) => (
+                <div key={cap} className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    {ROTULO_CAPACIDADE[cap]}
+                  </label>
+                  <SeletorModelo
+                    valor={porCapacidade[cap] ?? ""}
+                    opcoes={opcoesCapacidade(cap)}
+                    ocupado={Boolean(ocupado) || !catalogoMigrado}
+                    vazio="Nenhum habilitado"
+                    limpavel
+                    onTrocar={(v) => void handleTrocarCapacidade(cap, v)}
+                  />
+                </div>
+              ))}
+            </div>
+          </details>
+
+          <details className={cartao}>
             <summary className="flex cursor-pointer items-center gap-2 text-sm font-bold text-white">
               <ScrollText className="h-4 w-4 text-[#F97316]" /> Histórico de alterações
             </summary>
@@ -1610,66 +1452,26 @@ export function AdminIaProvedores() {
                   </span>
                   <span className="font-semibold text-white">{ev.tipo}</span>
                   {ev.status && <span className="text-slate-400">{ev.status}</span>}
-                  {ev.detalhe && <span className="text-slate-300">{ev.detalhe}</span>}
+                  {ev.detalhe && <span>{ev.detalhe}</span>}
                 </li>
               ))}
             </ul>
           </details>
         </div>
       ) : provedorSelecionado === "anthropic" ? (
-        /* ───────────────────────────── PAINEL ANTHROPIC (PRESERVADO) ───────────────────────────── */
-        <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-6 shadow-sm space-y-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-900/40 text-amber-200 border border-amber-800/50">
-                <AnthropicLogo className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-white">Anthropic (Claude)</h3>
-                <p className="text-xs text-slate-400">Integração nativa operacional preservada.</p>
-              </div>
-            </div>
-
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              Provedor ativo
-            </span>
-          </div>
-
-          <p className="text-xs text-slate-300 leading-relaxed">
-            A integração da Anthropic continua operacional para o CEO Mestre e agentes através da
-            infraestrutura existente. Para alternar o provedor principal para Anthropic, configure o
-            seletor em Configurações Globais.
+        <section className={`${cartao} space-y-2`}>
+          <h3 className="text-base font-bold text-white">Anthropic (Claude)</h3>
+          <p className="text-xs text-slate-300">
+            A chave da Anthropic para o atendimento é configurada em Configurações, na seção do
+            agente do WhatsApp. Situação atual:{" "}
+            {anthropicEstado?.ativo ? "provedor ativo" : "provedor inativo"}.
           </p>
-        </div>
+        </section>
       ) : (
-        /* ───────────────────────────── DEMAIS PROVEDORES (PREPARADOS) ───────────────────────────── */
-        <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-8 text-center shadow-sm space-y-4">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1A1D24] text-slate-400 border border-slate-700/60">
-            {provedorSelecionado === "google" && <GoogleLogo className="h-8 w-8" />}
-            {provedorSelecionado === "openrouter" && (
-              <OpenRouterLogo className="h-8 w-8 text-sky-400" />
-            )}
-            {provedorSelecionado === "deepseek" && (
-              <DeepSeekLogo className="h-8 w-8 text-blue-400" />
-            )}
-            {provedorSelecionado === "groq" && <GroqLogo className="h-8 w-8" />}
-          </div>
-
-          <div className="max-w-md mx-auto">
-            <h3 className="text-lg font-bold text-white capitalize">{provedorSelecionado}</h3>
-            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-              Este provedor está preparado na arquitetura central de IA para ativação futura.
-              Conforme as diretrizes desta etapa, apenas a OpenAI está conectada e operacional para
-              o CEO Mestre.
-            </p>
-          </div>
-
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-800/60 px-3 py-1 text-xs text-slate-400">
-            <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
-            Serviço preparado para homologação futura
-          </div>
-        </div>
+        <section className={`${cartao} text-center`}>
+          <h3 className="text-base font-bold capitalize text-white">{provedorSelecionado}</h3>
+          <p className="mt-1 text-xs text-slate-400">Em breve. Este provedor ainda não é usado.</p>
+        </section>
       )}
 
       {/* ───────────────────────────── MODAL DE CONFIGURAÇÃO DE MODELO ───────────────────────────── */}
