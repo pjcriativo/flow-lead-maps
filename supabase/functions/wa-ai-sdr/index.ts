@@ -237,26 +237,11 @@ Deno.serve(
     const authHeader = req.headers.get("Authorization") ?? "";
     const serviceRole = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
-    let isGatewayVerifiedServiceRole = false;
-    if (authHeader.startsWith("Bearer ")) {
-      const token = authHeader.slice(7).trim();
-      const parts = token.split(".");
-      if (parts.length === 3) {
-        try {
-          const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-          const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-          const payload = JSON.parse(atob(padded));
-          if (payload?.role === "service_role") isGatewayVerifiedServiceRole = true;
-        } catch {
-          /* invalid jwt format */
-        }
-      }
-    }
-
+    // A função roda com verify_jwt = false: ninguém confere assinatura antes daqui. Só valem o
+    // segredo interno ou a própria chave de serviço, comparados por inteiro.
     const authorizedInternal =
       (headerSecret.length > 0 && validSecrets.includes(headerSecret)) ||
-      (serviceRole.length > 0 && authHeader === `Bearer ${serviceRole}`) ||
-      isGatewayVerifiedServiceRole;
+      (serviceRole.length > 0 && authHeader === `Bearer ${serviceRole}`);
 
     if (!authorizedInternal) {
       return json({ error: "Não autorizado." }, 401, req);
