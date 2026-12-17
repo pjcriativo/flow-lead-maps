@@ -1,3 +1,4 @@
+import { AGENTES_WA, campanhaDoAgente, type WaAgente } from "@/lib/wa-agentes";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Bot, Loader2, MapPin, MessageSquare, SlidersHorizontal, Sparkles, X } from "lucide-react";
@@ -63,6 +64,23 @@ export function AiWhatsAppCampaignDialog({
     allowedInstanceIds: [],
   });
   const [submitting, setSubmitting] = useState(false);
+  // "Quem responde por você": agente que abre a conversa nesta campanha.
+  const [escolhido, setEscolhido] = useState<WaAgente | null>(null);
+  const [dadosAgente, setDadosAgente] = useState({ minhaEmpresa: "", oferta: "" });
+  const agenteAtual = escolhido ?? agente;
+
+  const aplicarAgente = (novo: WaAgente, dados: typeof dadosAgente) => {
+    setEscolhido(novo);
+    setDadosAgente(dados);
+    setSdrModalState((estado) => {
+      const pronto = campanhaDoAgente(
+        novo,
+        { nomeAgente: estado.sdrConfig.sdr_name.replace(/\s*\(SDR\)/i, ""), ...dados },
+        estado.sdrConfig,
+      );
+      return { ...estado, initialMessage: pronto.initialMessage, sdrConfig: pronto.sdrConfig };
+    });
+  };
   const [progressLabel, setProgressLabel] = useState("");
 
   useEffect(() => {
@@ -187,7 +205,13 @@ export function AiWhatsAppCampaignDialog({
         listId: selectedListId,
         campaignName: campaignName.trim() || `IA · ${chosen?.name ?? "Campanha WhatsApp"}`,
         initialMessage: sdrModalState.initialMessage.trim(),
-        aiPrompt: agente?.aiPrompt ?? DEFAULT_AI_SDR_PROMPT,
+        aiPrompt: escolhido
+          ? campanhaDoAgente(
+              escolhido,
+              { nomeAgente: sdrModalState.sdrConfig.sdr_name, ...dadosAgente },
+              sdrModalState.sdrConfig,
+            ).aiPrompt
+          : (agente?.aiPrompt ?? DEFAULT_AI_SDR_PROMPT),
         dispatchIntervalSeconds: sdrModalState.dispatchIntervalSeconds,
         dailyLimitPerChip: sdrModalState.dailyLimitPerChip,
         allowedInstanceIds: sdrModalState.allowedInstanceIds,
@@ -344,6 +368,54 @@ export function AiWhatsAppCampaignDialog({
             />
           </div>
 
+          {!agente && (
+            <fieldset className="space-y-2">
+              <legend className="mb-1 text-xs text-slate-400">Quem responde por você</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {AGENTES_WA.filter((a) => a.disparo).map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    aria-pressed={escolhido?.id === a.id}
+                    onClick={() => aplicarAgente(a, dadosAgente)}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs ${
+                      escolhido?.id === a.id
+                        ? "border-emerald-500 bg-emerald-500/15 text-white"
+                        : "border-slate-700 bg-slate-900 text-slate-300"
+                    }`}
+                  >
+                    <span className="block font-semibold">{a.nome}</span>
+                    <span className="text-slate-400">{a.area}</span>
+                  </button>
+                ))}
+              </div>
+              {escolhido && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    aria-label="Nome da sua empresa"
+                    value={dadosAgente.minhaEmpresa}
+                    maxLength={80}
+                    onChange={(e) =>
+                      aplicarAgente(escolhido, { ...dadosAgente, minhaEmpresa: e.target.value })
+                    }
+                    placeholder="Nome da sua empresa"
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                  <input
+                    aria-label="O que você oferece"
+                    value={dadosAgente.oferta}
+                    maxLength={80}
+                    onChange={(e) =>
+                      aplicarAgente(escolhido, { ...dadosAgente, oferta: e.target.value })
+                    }
+                    placeholder="O que você oferece"
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              )}
+            </fieldset>
+          )}
+
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-medium text-white">
@@ -361,7 +433,9 @@ export function AiWhatsAppCampaignDialog({
                   </strong>
                 </span>
                 <HelpTip id="timer_rodizio" />
-                {agente && <span className="text-emerald-300">Agente: {agente.nome}</span>}
+                {agenteAtual && (
+                  <span className="text-emerald-300">Agente: {agenteAtual.nome}</span>
+                )}
               </div>
               <button
                 type="button"
