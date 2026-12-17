@@ -13,6 +13,7 @@ import {
   statusInstancia,
   waBase,
 } from "../_shared/wa.ts";
+import { contatoExistente } from "../_shared/whatsapp-conversation.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
 
 Deno.serve(async (req) => {
@@ -75,8 +76,10 @@ Deno.serve(async (req) => {
   const now = new Date().toISOString();
   // Sempre pelo número: a resposta do contato chega como <número>@s.whatsapp.net. Gravar o
   // identificador @lid devolvido no envio abria uma 2ª conversa, sem o SDR ligado.
-  const chat = `${number}@s.whatsapp.net`;
-  const phone = number;
+  // Se o contato já existe neste chip (com ou sem o 9), usa a mesma conversa.
+  const conhecido = await contatoExistente(admin, context.orgId, instance.id, number);
+  const chat = conhecido?.remoteId ?? `${number}@s.whatsapp.net`;
+  const phone = conhecido?.phone ?? number;
   const { data: conversa, error: convError } = await admin
     .from("wa_conversas")
     .upsert(

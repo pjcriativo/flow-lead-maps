@@ -8,6 +8,7 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
 import { aplicarStatusDoProvedor } from "../_shared/whatsapp-delivery-status.ts";
 import {
+  contatoExistente,
   inboundIngestParams,
   normalizeInboundWhatsappMessage,
   normalizeReceiptEvent,
@@ -216,6 +217,14 @@ async function handleWebhook(req: Request): Promise<Response> {
 
   const inbound = normalizeInboundWhatsappMessage(body);
   if (!inbound) return json({ ok: true, ignored: "not-supported-inbound", evento });
+  // Mesma pessoa com e sem o 9 = uma conversa só.
+  if (inbound.phone) {
+    const conhecido = await contatoExistente(admin, inst.org_id, inst.id, inbound.phone);
+    if (conhecido) {
+      inbound.remoteId = conhecido.remoteId;
+      inbound.phone = conhecido.phone;
+    }
+  }
 
   const { data: ingested, error: ingestError } = await admin.rpc(
     "wa_ingest_inbound_message",

@@ -16,6 +16,8 @@ Regras: o rodízio não muda e nenhum número é excluído.
 | Mensagem pronta de gastronomia, lista pré-selecionada, total da lista anterior | Corrigido |
 | Acentos quebrados e números inventados no cartão de desempenho | Corrigido (gráfico rotulado como ilustrativo) |
 | Timeout na tela e aviso quando a Evolution cai | Publicado |
+| Tela própria de IA do agente do WhatsApp (chave, modelo, teste) | Publicado |
+| Mesma pessoa com e sem o 9 numa conversa só (novas mensagens) | Publicado |
 
 ## Bloqueado, aguardando o dono
 
@@ -30,7 +32,7 @@ Regras: o rodízio não muda e nenhum número é excluído.
 ## A fazer, em ordem
 
 ### Lote 1 — confiabilidade do teste
-1. Identidade do telefone com e sem o 9: uma conversa e um lead por pessoa.
+1. Identidade com e sem o 9: conversas feito; falta o lead no Pipeline e juntar duplicadas antigas.
 2. Envio de teste idempotente (um clique, uma mensagem).
 3. Alerta ao vendedor em toda resposta relevante, com link e registro no histórico.
 4. Alerta de teste com registro de entrega (Vendedores e Alertas).

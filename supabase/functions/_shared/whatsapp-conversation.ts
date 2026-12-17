@@ -241,3 +241,37 @@ export function canAdvanceConversationMessageStatus(current: string, incoming: s
   const incomingRank = MESSAGE_STATUS_RANK[incoming as keyof typeof MESSAGE_STATUS_RANK];
   return currentRank !== undefined && incomingRank !== undefined && incomingRank > currentRank;
 }
+
+/**
+ * O mesmo celular brasileiro aparece com e sem o 9 (o WhatsApp costuma devolver sem o 9 fora de
+ * SP/RJ/ES). Devolve as duas formas, a informada primeiro; outros números voltam como vieram.
+ */
+export function variantesTelefoneBr(numero: string): string[] {
+  const digitos = numero.replace(/\D/g, "");
+  const comNove = /^(55\d{2})9([6-9]\d{7})$/.exec(digitos);
+  if (comNove) return [digitos, comNove[1] + comNove[2]];
+  const semNove = /^(55\d{2})([6-9]\d{7})$/.exec(digitos);
+  if (semNove) return [digitos, `${semNove[1]}9${semNove[2]}`];
+  return [digitos];
+}
+
+/** Contato já conhecido neste chip para o número (em qualquer das duas formas), ou null. */
+export async function contatoExistente(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  orgId: string,
+  instanciaId: string,
+  numero: string,
+): Promise<{ remoteId: string; phone: string } | null> {
+  const { data } = await admin
+    .from("wa_conversas")
+    .select("remote_contact_id,normalized_phone")
+    .eq("org_id", orgId)
+    .eq("instancia_id", instanciaId)
+    .in("normalized_phone", variantesTelefoneBr(numero))
+    .like("remote_contact_id", "%@s.whatsapp.net")
+    .order("last_message_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ? { remoteId: data.remote_contact_id, phone: data.normalized_phone } : null;
+}
