@@ -3,8 +3,15 @@
 // ?k=<WA_WEBHOOK_SECRET> na URL (só a Evolution, configurada por nós, conhece). A org é
 // identificada pelo NOME da instância (única por org). Falhas transitórias de persistência
 // respondem 503 para que o provedor possa repetir o evento idempotente com segurança.
-import { lerConfigAgenteWa } from "../_shared/wa-agente-ia.ts";
-import { AUDIO_NAO_OUVIDO, audioDoEvento, transcreverAudio } from "../_shared/wa-transcricao.ts";
+import { MODELOS_PADRAO, lerConfigAgenteWa } from "../_shared/wa-agente-ia.ts";
+import {
+  AUDIO_NAO_OUVIDO,
+  IMAGEM_NAO_VISTA,
+  audioDoEvento,
+  descreverImagem,
+  imagemDoEvento,
+  transcreverAudio,
+} from "../_shared/wa-transcricao.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
@@ -256,31 +263,39 @@ async function handleWebhook(req: Request): Promise<Response> {
         "";
       const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
       if (supabaseUrl && (workerSecret || serviceKey)) {
-        // Áudio vira texto antes do SDR ler. Só transcreve com o SDR ativo na conversa (há custo).
+        // Áudio e imagem viram texto antes do SDR ler. Só com o SDR ativo na conversa (há custo).
         const textoDoContato = async (): Promise<string> => {
-          if (inbound.type !== "audio") return inbound.text ?? "";
+          const audio = inbound.type === "audio";
+          if (!audio && inbound.type !== "image") return inbound.text ?? "";
           const cfg = await lerConfigAgenteWa(admin);
-          const transcricao = await transcreverAudio(
-            audioDoEvento(body),
-            cfg.chaves.openai,
-            cfg.modeloAudio,
-          );
-          const texto = transcricao.ok ? transcricao.texto : AUDIO_NAO_OUVIDO;
+          const lido = audio
+            ? await transcreverAudio(audioDoEvento(body), cfg.chaves.openai, cfg.modeloAudio)
+            : await descreverImagem(
+                imagemDoEvento(body),
+                cfg.chaves.openai,
+                cfg.provedor === "openai" ? cfg.modelo : MODELOS_PADRAO.openai,
+              );
+          const conteudo = lido.ok ? lido.texto : audio ? AUDIO_NAO_OUVIDO : IMAGEM_NAO_VISTA;
+          const legenda = audio ? "" : (inbound.text ?? "").trim();
+          const texto = audio
+            ? conteudo
+            : [legenda, `[Imagem] ${conteudo}`].filter(Boolean).join("\n");
           const { error: saveError } = await admin
             .from("wa_mensagens")
             .update({ texto })
             .eq("id", persisted.message_id)
             .eq("org_id", inst.org_id);
-          if (saveError) console.error("wa-webhook transcript save failed", saveError.code);
-          if (!transcricao.ok) {
+          if (saveError) console.error("wa-webhook media text save failed", saveError.code);
+          if (!lido.ok) {
             await admin.from("wa_conversa_notas").insert({
               org_id: inst.org_id,
               conversa_id: persisted.conversation_id,
               author_id: null,
-              body: `[Agente IA] Áudio não transcrito: ${transcricao.motivo}`,
+              body: `[Agente IA] ${audio ? "Áudio não transcrito" : "Imagem não lida"}: ${lido.motivo}`,
             });
           }
-          return texto;
+          // Recusa e alerta olham o que a pessoa escreveu ou falou, não a descrição da imagem.
+          return audio ? texto : legenda || texto;
         };
         const chamarSdr = async (texto: string) =>
           fetch(`${supabaseUrl}/functions/v1/wa-ai-sdr`, {

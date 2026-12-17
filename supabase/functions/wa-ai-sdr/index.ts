@@ -14,10 +14,8 @@ import {
   parametrosDoModelo,
   type UsoTokens,
 } from "../_shared/ia-precos.ts";
+import { pedidoDeSaida } from "../_shared/wa-recusa.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
-
-const OPT_OUT_REGEX =
-  /\b(sair|parar|pare|stop|nao tenho interesse|não tenho interesse|remover|descadastrar|bloquea|bloquear)\b/i;
 
 type SdrResult = {
   reply: string;
@@ -89,7 +87,8 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
   "stage": "responded" | "enriched" | "proposta_enviada" | "meeting" | "lost",
   "reason": "motivo curto da classificação para o Kanban",
   "handoff_human": true ou false (true se o lead pediu ligação, reunião, proposta ou atendimento humano)
-}`;
+}
+Use "lost" somente quando a pessoa recusar o contato ou o serviço (um "não" respondendo a uma pergunta de qualificação não é recusa). Na recusa, apenas agradeça e encerre.`;
 
   const tentarAnthropic = async (): Promise<SdrResult | null> => {
     if (anthropicKey) {
@@ -324,53 +323,10 @@ Deno.serve(
       return json({ ok: true, skipped: "lead_opted_out" }, 200, req);
     }
 
-    // 1) Verifica pedido de opt-out
-    if (inboundText && OPT_OUT_REGEX.test(inboundText)) {
-      if (lead?.id) {
-        await admin
-          .from("leads")
-          .update({
-            whatsapp_opt_out: true,
-            whatsapp_opt_out_at: new Date().toISOString(),
-          })
-          .eq("id", lead.id)
-          .eq("org_id", orgId);
-
-        await admin.rpc("wa_ai_move_lead_kanban", {
-          p_org: orgId,
-          p_lead_id: lead.id,
-          p_status: "lost",
-          p_conversa_id: conversa.id,
-          p_nota: `Opt-out solicitado: "${sanitizeSnippet(inboundText)}"`,
-        });
-      }
-      await admin
-        .from("wa_conversas")
-        .update({ ai_paused: true, updated_at: new Date().toISOString() })
-        .eq("id", conversa.id)
-        .eq("org_id", orgId);
-      return json({ ok: true, action: "opt_out" }, 200, req);
-    }
-
-    // 2) Move imediatamente o lead para Qualificação (enriched) assim que responde
-    const initialReplyStage = campanha?.ai_target_stage || "enriched";
     const isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
-    if (lead?.id && (lead.status === "new" || lead.status === "contacted")) {
-      await admin.rpc("wa_ai_move_lead_kanban", {
-        p_org: orgId,
-        p_lead_id: lead.id,
-        p_status: initialReplyStage,
-        p_conversa_id: conversa.id,
-        p_nota: inboundText
-          ? `Lead respondeu no WhatsApp: "${sanitizeSnippet(inboundText)}"`
-          : "Lead respondeu no WhatsApp",
-      });
-    }
-
-    // 2.1) Notifica o vendedor atribuído (round-robin ou fixo) no WhatsApp dele via Chip da Empresa
-    //      O vendedor acompanha em MODO OBSERVADOR sem interromper o SDR Autônomo.
-    // Também avisa em conversa sem lead (ex.: teste de um único destinatário).
-    if (isFirstLeadReply) {
+    // Aviso ao vendedor, registrado na conversa (enviado ou não).
+    const avisarVendedor = async (resultado: "respondeu" | "recusou", motivo?: string) => {
+      let situacao = "nenhum vendedor com WhatsApp de alerta configurado";
       try {
         const sdrCfg = (campanha?.sdr_config ?? {}) as Record<string, unknown>;
         const preferredSeller =
@@ -406,24 +362,80 @@ Deno.serve(
           const senderResolved = senderChipId
             ? await instanciaDaOrgComToken(admin, orgId, senderChipId)
             : null;
+          situacao = "sem chip conectado para enviar";
 
           if (senderResolved?.token) {
+            const recusou = resultado === "recusou";
             const alertText = [
-              "🔔 *Lead respondeu no WhatsApp!*",
+              recusou ? "🚫 *Contato disse não no WhatsApp*" : "🔔 *Lead respondeu no WhatsApp!*",
               `• *Empresa:* ${lead?.business_name ?? conversa.contact_name ?? "Contato"}`,
               `• *WhatsApp:* ${conversa.normalized_phone}`,
               inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
-              lead?.id ? "• *Kanban:* Movido para *Qualificação*" : null,
-              "🤖 O *SDR Autônomo* continua conduzindo a negociação. Acompanhe no painel e assuma apenas se desejar intervir.",
+              motivo ? `• *Resumo:* ${sanitizeSnippet(motivo, 160)}` : null,
+              lead?.id ? `• *Pipeline:* ${recusou ? "Não qualificado" : "Qualificação"}` : null,
+              `• *Abrir:* https://business.flowgenius.com.br/dashboard`,
             ]
               .filter(Boolean)
               .join("\n");
-            await enviarTextoInstancia(senderResolved.token, sellerPhone, alertText);
+            const envio = await enviarTextoInstancia(senderResolved.token, sellerPhone, alertText);
+            situacao = envio.ok
+              ? `enviado ao final ${sellerPhone.slice(-4)}`
+              : "o provedor recusou o envio";
           }
         }
       } catch (notifyErr) {
         console.error("wa-ai-sdr seller notification warning", notifyErr);
+        situacao = "falha ao enviar";
       }
+      await admin.from("wa_conversa_notas").insert({
+        org_id: orgId,
+        conversa_id: conversa.id,
+        author_id: null,
+        body: `[Alerta ao vendedor] ${resultado}: ${situacao}`,
+      });
+    };
+
+    // 1) Verifica pedido de opt-out
+    if (inboundText && pedidoDeSaida(inboundText)) {
+      if (lead?.id) {
+        await admin
+          .from("leads")
+          .update({
+            whatsapp_opt_out: true,
+            whatsapp_opt_out_at: new Date().toISOString(),
+          })
+          .eq("id", lead.id)
+          .eq("org_id", orgId);
+
+        await admin.rpc("wa_ai_move_lead_kanban", {
+          p_org: orgId,
+          p_lead_id: lead.id,
+          p_status: "lost",
+          p_conversa_id: conversa.id,
+          p_nota: `Opt-out solicitado: "${sanitizeSnippet(inboundText)}"`,
+        });
+      }
+      await admin
+        .from("wa_conversas")
+        .update({ ai_paused: true, updated_at: new Date().toISOString() })
+        .eq("id", conversa.id)
+        .eq("org_id", orgId);
+      await avisarVendedor("recusou", "Pediu para não receber mais mensagens.");
+      return json({ ok: true, action: "opt_out" }, 200, req);
+    }
+
+    // 2) Move imediatamente o lead para Qualificação (enriched) assim que responde
+    const initialReplyStage = campanha?.ai_target_stage || "enriched";
+    if (lead?.id && (lead.status === "new" || lead.status === "contacted")) {
+      await admin.rpc("wa_ai_move_lead_kanban", {
+        p_org: orgId,
+        p_lead_id: lead.id,
+        p_status: initialReplyStage,
+        p_conversa_id: conversa.id,
+        p_nota: inboundText
+          ? `Lead respondeu no WhatsApp: "${sanitizeSnippet(inboundText)}"`
+          : "Lead respondeu no WhatsApp",
+      });
     }
 
     const maxTurns = Number(campanha?.ai_max_turns ?? 6) || 6;
@@ -486,6 +498,25 @@ Deno.serve(
     const ia: Parameters<typeof generateSdrReply>[2] = { provedor: "frase_padrao", falhas: [] };
     const decision = await generateSdrReply(admin, { systemPrompt, leadContext, history }, ia);
     if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
+
+    // "responded" mantém o cartão em Qualificação; só avanço real ou recusa o move.
+    const recusouAgora = decision.stage === "lost" && lead?.status !== "lost";
+    if (
+      lead?.id &&
+      decision.stage !== initialReplyStage &&
+      ["meeting", "proposta_enviada", "lost"].includes(decision.stage)
+    ) {
+      await admin.rpc("wa_ai_move_lead_kanban", {
+        p_org: orgId,
+        p_lead_id: lead.id,
+        p_status: decision.stage,
+        p_conversa_id: conversa.id,
+        p_nota: decision.reason,
+      });
+    }
+    if (isFirstLeadReply || recusouAgora) {
+      await avisarVendedor(recusouAgora ? "recusou" : "respondeu", decision.reason);
+    }
 
     // 4) Seleciona o chip da conversa (ou faz rodízio se indisponível) e envia
     let chipId = conversa.instancia_id as string | null;
@@ -565,8 +596,8 @@ Deno.serve(
       .update({
         ai_turns_count: (conversa.ai_turns_count ?? 0) + 1,
         ai_last_reply_at: now,
-        // Mantém o SDR Autônomo ativo (vendedor acompanha em modo observador e pausa manualmente se quiser intervir)
-        ai_paused: false,
+        // Recusa encerra a IA; fora isso o vendedor acompanha e pausa se quiser intervir.
+        ai_paused: decision.stage === "lost",
         last_message_at: now,
         last_message_preview: sanitizeSnippet(decision.reply, 120),
         last_message_direction: "out",
@@ -575,17 +606,6 @@ Deno.serve(
       })
       .eq("id", conversa.id)
       .eq("org_id", orgId);
-
-    // 5) Atualiza etapa final no Kanban se a IA qualificou além do estágio inicial
-    if (lead?.id && decision.stage !== initialReplyStage) {
-      await admin.rpc("wa_ai_move_lead_kanban", {
-        p_org: orgId,
-        p_lead_id: lead.id,
-        p_status: decision.stage,
-        p_conversa_id: conversa.id,
-        p_nota: decision.reason,
-      });
-    }
 
     return json(
       {
