@@ -237,6 +237,8 @@ export type AdminAcao =
   | "assinante_remove"
   | "cms_ler"
   | "cms_salvar"
+  | "wa_agente_ler"
+  | "wa_agente_testar"
   | "chaves_listar"
   | "chave_salvar"
   | "chaves_auditoria_listar"

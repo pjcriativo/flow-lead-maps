@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
 import { comCors, corsHeaders, json } from "../_shared/cors.ts";
 import { resolverChave } from "../_shared/chaves.ts";
+import { lerConfigAgenteWa, MODELOS_PADRAO, motivoDaFalha } from "../_shared/wa-agente-ia.ts";
 import {
   enviarTextoInstancia,
   instanciaDaOrgComToken,
@@ -31,7 +32,8 @@ function parseJsonFromLlm(raw: string): SdrResult | null {
     const allowed = new Set(["responded", "enriched", "proposta_enviada", "meeting", "lost"]);
     const stage = allowed.has(parsed.stage) ? parsed.stage : "responded";
     const reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
-    const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : "Resposta qualificada pela IA";
+    const reason =
+      typeof parsed.reason === "string" ? parsed.reason.trim() : "Resposta qualificada pela IA";
     if (!reply) return null;
     return {
       reply,
@@ -42,15 +44,6 @@ function parseJsonFromLlm(raw: string): SdrResult | null {
   } catch {
     return null;
   }
-}
-
-/** Motivo curto devolvido pelo provedor (ex.: sem crédito), com qualquer chave mascarada. */
-async function motivoDaFalha(resp: Response): Promise<string> {
-  const corpo = await resp.json().catch(() => null);
-  const erro = corpo?.error;
-  return String(erro?.code ?? erro?.message ?? erro?.type ?? "sem_detalhe")
-    .replace(/(sk-|AIza)[^\s"']+/g, "<chave>")
-    .slice(0, 160);
 }
 
 async function generateSdrReply(
@@ -64,8 +57,10 @@ async function generateSdrReply(
   // Quem respondeu e o que falhou (provedor + status HTTP, nunca chave ou corpo).
   diagnostico: { provedor: string; falhas: string[] },
 ): Promise<SdrResult> {
-  const anthropicKey = await resolverChave(admin, "ANTHROPIC_API_KEY");
-  const openaiKey = await resolverChave(admin, "OPENAI_API_KEY");
+  // Provedor, modelo e chave do agente do WhatsApp (tela própria no admin).
+  const cfg = await lerConfigAgenteWa(admin);
+  const anthropicKey = cfg.chaves.anthropic;
+  const openaiKey = cfg.chaves.openai;
   const geminiKey = await resolverChave(admin, "GEMINI_API_KEY");
 
   const instruction = `${params.systemPrompt}
@@ -81,76 +76,89 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
   "handoff_human": true ou false (true se o lead pediu ligação, reunião, proposta ou atendimento humano)
 }`;
 
-  if (anthropicKey) {
-    try {
-      const resp = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": anthropicKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: "claude-haiku-4-5",
-          max_tokens: 350,
-          system: instruction,
-          messages: params.history.length > 0
-            ? params.history
-            : [{ role: "user", content: "Olá, tenho interesse!" }],
-        }),
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        const text = data?.content?.[0]?.text ?? "";
-        const parsed = parseJsonFromLlm(text);
-        if (parsed) {
-          diagnostico.provedor = "anthropic";
-          return parsed;
+  const tentarAnthropic = async (): Promise<SdrResult | null> => {
+    if (anthropicKey) {
+      try {
+        const resp = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": anthropicKey,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model: cfg.provedor === "anthropic" ? cfg.modelo : MODELOS_PADRAO.anthropic,
+            max_tokens: 350,
+            system: instruction,
+            messages:
+              params.history.length > 0
+                ? params.history
+                : [{ role: "user", content: "Olá, tenho interesse!" }],
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          const text = data?.content?.[0]?.text ?? "";
+          const parsed = parseJsonFromLlm(text);
+          if (parsed) {
+            diagnostico.provedor = "anthropic";
+            return parsed;
+          }
+          diagnostico.falhas.push("anthropic:resposta_invalida");
+        } else {
+          diagnostico.falhas.push(`anthropic:http_${resp.status}:${await motivoDaFalha(resp)}`);
         }
-        diagnostico.falhas.push("anthropic:resposta_invalida");
-      } else {
-        diagnostico.falhas.push(`anthropic:http_${resp.status}:${await motivoDaFalha(resp)}`);
+      } catch {
+        /* fallback below */
       }
-    } catch {
-      /* fallback below */
     }
-  }
+    return null;
+  };
 
-  if (openaiKey) {
-    try {
-      const resp = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${openaiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          temperature: 0.4,
-          max_tokens: 350,
-          messages: [
-            { role: "system", content: instruction },
-            ...(params.history.length > 0
-              ? params.history
-              : [{ role: "user" as const, content: "Olá, tenho interesse!" }]),
-          ],
-        }),
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        const text = data?.choices?.[0]?.message?.content ?? "";
-        const parsed = parseJsonFromLlm(text);
-        if (parsed) {
-          diagnostico.provedor = "openai";
-          return parsed;
+  const tentarOpenai = async (): Promise<SdrResult | null> => {
+    if (openaiKey) {
+      try {
+        const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${openaiKey}`,
+          },
+          body: JSON.stringify({
+            model: cfg.provedor === "openai" ? cfg.modelo : MODELOS_PADRAO.openai,
+            max_completion_tokens: 1500,
+            messages: [
+              { role: "system", content: instruction },
+              ...(params.history.length > 0
+                ? params.history
+                : [{ role: "user" as const, content: "Olá, tenho interesse!" }]),
+            ],
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          const text = data?.choices?.[0]?.message?.content ?? "";
+          const parsed = parseJsonFromLlm(text);
+          if (parsed) {
+            diagnostico.provedor = "openai";
+            return parsed;
+          }
+          diagnostico.falhas.push("openai:resposta_invalida");
+        } else {
+          diagnostico.falhas.push(`openai:http_${resp.status}:${await motivoDaFalha(resp)}`);
         }
-        diagnostico.falhas.push("openai:resposta_invalida");
-      } else {
-        diagnostico.falhas.push(`openai:http_${resp.status}:${await motivoDaFalha(resp)}`);
+      } catch {
+        /* fallback below */
       }
-    } catch {
-      /* fallback below */
     }
+    return null;
+  };
+
+  const ordem =
+    cfg.provedor === "openai" ? [tentarOpenai, tentarAnthropic] : [tentarAnthropic, tentarOpenai];
+  for (const tentar of ordem) {
+    const resposta = await tentar();
+    if (resposta) return resposta;
   }
 
   if (geminiKey) {
@@ -239,7 +247,8 @@ Deno.serve(
 
     const body = await req.json().catch(() => ({}));
     const orgId = typeof body.org_id === "string" ? body.org_id.trim() : "";
-    const conversationId = typeof body.conversation_id === "string" ? body.conversation_id.trim() : "";
+    const conversationId =
+      typeof body.conversation_id === "string" ? body.conversation_id.trim() : "";
     const inboundText = typeof body.inbound_text === "string" ? body.inbound_text.trim() : "";
 
     if (!orgId || !conversationId) {
@@ -426,9 +435,7 @@ Deno.serve(
       typeof sdrCfg.sdr_name === "string" && sdrCfg.sdr_name
         ? `Seu nome é ${sdrCfg.sdr_name}.`
         : null,
-      typeof sdrCfg.tone === "string" && sdrCfg.tone
-        ? `Tom de voz: ${sdrCfg.tone}.`
-        : null,
+      typeof sdrCfg.tone === "string" && sdrCfg.tone ? `Tom de voz: ${sdrCfg.tone}.` : null,
       typeof sdrCfg.company_offer === "string" && sdrCfg.company_offer
         ? `Oferta/Serviço: ${sdrCfg.company_offer}.`
         : null,
@@ -451,11 +458,7 @@ Deno.serve(
       : `Contato: ${conversa.contact_name ?? conversa.normalized_phone}`;
 
     const ia = { provedor: "frase_padrao", falhas: [] as string[] };
-    const decision = await generateSdrReply(
-      admin,
-      { systemPrompt, leadContext, history },
-      ia,
-    );
+    const decision = await generateSdrReply(admin, { systemPrompt, leadContext, history }, ia);
     if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
 
     // 4) Seleciona o chip da conversa (ou faz rodízio se indisponível) e envia

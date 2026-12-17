@@ -6,6 +6,7 @@
 // via cofre cifrado (chave_salvar — escrita-apenas, o valor nunca volta).
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Bot,
   Settings2,
   ImageIcon,
   Mail,
@@ -26,6 +27,7 @@ import {
   EyeOff,
   Lock,
 } from "lucide-react";
+import { SecaoAgenteWhatsapp } from "./AdminAgenteWhatsapp";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -150,13 +152,15 @@ type Secao =
   | "manutencao"
   | "plugins"
   | "idioma"
-  | "sociais";
+  | "sociais"
+  | "agente-wa";
 
 const NAV: { id: Secao; rotulo: string; Icon: typeof Settings2; emBreve?: boolean }[] = [
   { id: "basicas", rotulo: "Configurações básicas", Icon: Settings2 },
   { id: "logo", rotulo: "Logotipo e Favicon", Icon: ImageIcon },
   { id: "email", rotulo: "E-mail e Notificação", Icon: Mail },
   { id: "chaves", rotulo: "Chaves e integrações", Icon: KeyRound },
+  { id: "agente-wa", rotulo: "Agente do WhatsApp", Icon: Bot },
   { id: "seo", rotulo: "SEO", Icon: Target },
   { id: "lgpd", rotulo: "Política de LGPD", Icon: ShieldCheck },
   { id: "css", rotulo: "CSS personalizado", Icon: FileCode2 },
@@ -1926,6 +1930,8 @@ export function AdminConfiguracoes() {
               />
             </CardSecao>
           )}
+
+          {secao === "agente-wa" && <SecaoAgenteWhatsapp />}
 
           {secao === "chaves" && (
             <div className="space-y-5">

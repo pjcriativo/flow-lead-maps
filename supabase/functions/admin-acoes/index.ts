@@ -48,6 +48,7 @@ import {
   type ModeloIa,
   type ProviderId,
 } from "../_shared/ai-provider.ts";
+import { CAMPOS_AGENTE_WA, lerConfigAgenteWa, testarAgenteWa } from "../_shared/wa-agente-ia.ts";
 
 const PAPEIS = ["admin", "gerente", "vendedor", "sdr", "suporte"];
 type Rec = Record<string, unknown>;
@@ -1059,6 +1060,30 @@ Deno.serve(
       // ═══ Cofre de chaves — chaves_listar/chave_salvar/chaves_auditoria_listar ═══
       // O valor completo NUNCA volta pro navegador em NENHUMA dessas ações — só últimos4,
       // status e metadados. Escrita cifra ANTES de gravar (cifrar() em _shared/cofre.ts).
+      if (acao === "wa_agente_ler" || acao === "wa_agente_testar") {
+        const cfg = await lerConfigAgenteWa(admin);
+        const teste = acao === "wa_agente_testar" ? await testarAgenteWa(cfg) : null;
+        const { data: rows } = await admin
+          .from("config_chaves")
+          .select("nome, ultimos4")
+          .in("nome", [CAMPOS_AGENTE_WA.chaveOpenai, CAMPOS_AGENTE_WA.chaveAnthropic]);
+        const finais = new Map((rows ?? []).map((r: Rec) => [String(r.nome), String(r.ultimos4)]));
+        const chave = (p: "openai" | "anthropic", nome: string) => ({
+          propria: cfg.chavePropria[p],
+          disponivel: !!cfg.chaves[p],
+          ultimos4: finais.get(nome) ?? null,
+        });
+        return json({
+          ok: true,
+          provedor: cfg.provedor,
+          modelo: cfg.modelo,
+          modeloAudio: cfg.modeloAudio,
+          openai: chave("openai", CAMPOS_AGENTE_WA.chaveOpenai),
+          anthropic: chave("anthropic", CAMPOS_AGENTE_WA.chaveAnthropic),
+          teste,
+        });
+      }
+
       if (acao === "chaves_listar") {
         const { data: rows } = await admin
           .from("config_chaves")
