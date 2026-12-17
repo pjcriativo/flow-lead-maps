@@ -3,6 +3,8 @@
 // ?k=<WA_WEBHOOK_SECRET> na URL (só a Evolution, configurada por nós, conhece). A org é
 // identificada pelo NOME da instância (única por org). Falhas transitórias de persistência
 // respondem 503 para que o provedor possa repetir o evento idempotente com segurança.
+import { lerConfigAgenteWa } from "../_shared/wa-agente-ia.ts";
+import { AUDIO_NAO_OUVIDO, audioDoEvento, transcreverAudio } from "../_shared/wa-transcricao.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
@@ -254,30 +256,57 @@ async function handleWebhook(req: Request): Promise<Response> {
         "";
       const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
       if (supabaseUrl && (workerSecret || serviceKey)) {
-        const triggerPromise = fetch(`${supabaseUrl}/functions/v1/wa-ai-sdr`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            ...(workerSecret ? { "x-wa-worker-secret": workerSecret } : {}),
-            ...(serviceKey ? { authorization: `Bearer ${serviceKey}` } : {}),
-          },
-          body: JSON.stringify({
-            org_id: inst.org_id,
-            conversation_id: persisted.conversation_id,
-            message_id: persisted.message_id,
-            inbound_text: inbound.texto ?? "",
-          }),
-        }).catch((err) => console.error("wa-webhook ai-sdr trigger error", err));
+        // Áudio vira texto antes do SDR ler. Só transcreve com o SDR ativo na conversa (há custo).
+        const textoDoContato = async (): Promise<string> => {
+          if (inbound.type !== "audio") return inbound.text ?? "";
+          const cfg = await lerConfigAgenteWa(admin);
+          const transcricao = await transcreverAudio(
+            audioDoEvento(body),
+            cfg.chaves.openai,
+            cfg.modeloAudio,
+          );
+          const texto = transcricao.ok ? transcricao.texto : AUDIO_NAO_OUVIDO;
+          const { error: saveError } = await admin
+            .from("wa_mensagens")
+            .update({ texto })
+            .eq("id", persisted.message_id)
+            .eq("org_id", inst.org_id);
+          if (saveError) console.error("wa-webhook transcript save failed", saveError.code);
+          if (!transcricao.ok) {
+            await admin.from("wa_conversa_notas").insert({
+              org_id: inst.org_id,
+              conversa_id: persisted.conversation_id,
+              author_id: null,
+              body: `[Agente IA] Áudio não transcrito: ${transcricao.motivo}`,
+            });
+          }
+          return texto;
+        };
+        const chamarSdr = async (texto: string) =>
+          fetch(`${supabaseUrl}/functions/v1/wa-ai-sdr`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              ...(workerSecret ? { "x-wa-worker-secret": workerSecret } : {}),
+              ...(serviceKey ? { authorization: `Bearer ${serviceKey}` } : {}),
+            },
+            body: JSON.stringify({
+              org_id: inst.org_id,
+              conversation_id: persisted.conversation_id,
+              message_id: persisted.message_id,
+              inbound_text: texto,
+            }),
+          });
+        const triggerPromise = textoDoContato()
+          .then(chamarSdr)
+          .catch((err) => console.error("wa-webhook ai-sdr trigger error", err));
 
         // deno-lint-ignore no-explicit-any
         const rt = (globalThis as any).EdgeRuntime;
         if (rt && typeof rt.waitUntil === "function") {
           rt.waitUntil(triggerPromise);
         } else {
-          await Promise.race([
-            triggerPromise,
-            new Promise((resolve) => setTimeout(resolve, 1500)),
-          ]);
+          await Promise.race([triggerPromise, new Promise((resolve) => setTimeout(resolve, 1500))]);
         }
       }
     }
