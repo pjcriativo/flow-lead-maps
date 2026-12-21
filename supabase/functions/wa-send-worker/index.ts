@@ -322,7 +322,13 @@ Deno.serve(async (req) => {
         : delivery.instancia_id;
     let selecao: Awaited<ReturnType<typeof selecionarChipParaEnvio>>;
     try {
-      selecao = await selecionarChipParaEnvio(admin, delivery.org_id, preferredChipId);
+      selecao = await selecionarChipParaEnvio(
+        admin,
+        delivery.org_id,
+        preferredChipId,
+        Date.now(),
+        allowedIds,
+      );
     } catch {
       await admin.rpc("wa_defer_delivery_for_instance_health", {
         p_delivery: delivery.id,

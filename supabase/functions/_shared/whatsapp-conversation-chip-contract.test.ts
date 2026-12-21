@@ -79,7 +79,15 @@ test("an unavailable original chip is reported, never swapped silently", () => {
 });
 
 test("campaign rotation never rewrites the instance of an existing conversation", () => {
-  assert.doesNotMatch(worker, /wa_conversas/);
+  // O worker lê e atualiza a conversa do próprio chip que envia, nunca troca a conversa de chip.
+  assert.doesNotMatch(
+    worker,
+    /update\(\{[^}]*instancia_id: escolha\.chipId[^}]*\}\)\s*\.eq\("id", conversaId\)/,
+  );
+  assert.match(
+    worker,
+    /\.from\("wa_conversas"\)\s*\.select\("id"\)[\s\S]{0,80}\.eq\("instancia_id", escolha\.chipId\)/,
+  );
   const reatribuicoes = [conversations, webhook, responder].filter((codigo) =>
     /from\("wa_conversas"\)\s*\.update\([^)]*instancia_id/.test(codigo),
   );

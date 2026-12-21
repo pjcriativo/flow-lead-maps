@@ -112,12 +112,32 @@ export function normalizeInboundWhatsappMessage(
   body: unknown,
   receivedAt = new Date(),
 ): NormalizedInboundMessage | null {
+  return normalizarMensagem(body, receivedAt, false);
+}
+
+/**
+ * Mensagem que o DONO do chip digitou direto no aparelho (fromMe). Mesmo formato da recebida;
+ * quem chama decide se foi enviada por nós (já gravada) ou por uma pessoa.
+ */
+export function normalizeOwnWhatsappMessage(
+  body: unknown,
+  receivedAt = new Date(),
+): NormalizedInboundMessage | null {
+  return normalizarMensagem(body, receivedAt, true);
+}
+
+function normalizarMensagem(
+  body: unknown,
+  receivedAt: Date,
+  daqueleQueEnvia: boolean,
+): NormalizedInboundMessage | null {
   const root = recordOf(body);
   if (!root) return null;
   const data = pickWhatsappValue(root, ["data", "Data"]) ?? root;
   const info = pickWhatsappValue(data, ["Info", "info", "key"]) ?? data;
   const fromMe = pickWhatsappValue(info, ["IsFromMe", "isFromMe", "fromMe"]);
-  if (fromMe === true || fromMe === 1 || String(fromMe).toLowerCase() === "true") return null;
+  const propria = fromMe === true || fromMe === 1 || String(fromMe).toLowerCase() === "true";
+  if (propria !== daqueleQueEnvia) return null;
 
   const rawContact =
     pickWhatsappValue(info, ["Chat", "chat", "RemoteJid", "remoteJid", "Sender", "sender"]) ??

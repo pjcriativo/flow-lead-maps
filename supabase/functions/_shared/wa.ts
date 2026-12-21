@@ -1222,13 +1222,18 @@ export async function obterOuCriarEObterQr(
     }
     if (!wasExisting) {
       const evoId = await idNaEvolution(instance.nome).catch((e) => {
-        console.error("wa rollback: não consegui localizar a instância na Evolution", instance.nome, e);
+        console.error(
+          "wa rollback: não consegui localizar a instância na Evolution",
+          instance.nome,
+          e,
+        );
         return null;
       });
       if (evoId) {
         const apagada = await excluirNaEvolution(evoId).catch(() => false);
         // Falha aqui deixa uma instância órfã no servidor: precisa aparecer nos logs.
-        if (!apagada) console.error("wa rollback: instância órfã na Evolution", instance.nome, evoId);
+        if (!apagada)
+          console.error("wa rollback: instância órfã na Evolution", instance.nome, evoId);
       }
       await admin
         .from("wa_instancias")
@@ -1599,6 +1604,8 @@ export async function selecionarChipParaEnvio(
   orgId: string,
   chipOriginalId: string,
   agora = Date.now(),
+  // Lista de chips que a campanha permite: o rodízio só escolhe entre eles.
+  permitidos: string[] = [],
 ): Promise<{ escolha: EscolhaChip; chips: ChipRotacao[]; revalidados: string[] }> {
   const carregar = async (): Promise<ChipRotacao[]> => {
     const { data, error } = await admin
@@ -1621,11 +1628,13 @@ export async function selecionarChipParaEnvio(
     for (const row of (enviados ?? []) as Array<{ instancia_id: string }>) {
       porChip.set(row.instancia_id, (porChip.get(row.instancia_id) ?? 0) + 1);
     }
-    return ((data ?? []) as Array<Omit<ChipRotacao, "enviosHoje">>).map((row) => ({
-      ...row,
-      ordem: Number(row.ordem ?? 0),
-      enviosHoje: porChip.get(row.id) ?? 0,
-    }));
+    return ((data ?? []) as Array<Omit<ChipRotacao, "enviosHoje">>)
+      .filter((row) => permitidos.length === 0 || permitidos.includes(row.id))
+      .map((row) => ({
+        ...row,
+        ordem: Number(row.ordem ?? 0),
+        enviosHoje: porChip.get(row.id) ?? 0,
+      }));
   };
 
   const { data: contingencia } = await admin

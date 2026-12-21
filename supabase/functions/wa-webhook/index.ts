@@ -12,6 +12,7 @@ import {
   imagemDoEvento,
   transcreverAudio,
 } from "../_shared/wa-transcricao.ts";
+import { registrarMensagemDoDono, registrarPedidoDeSaida } from "../_shared/wa-saida.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
@@ -20,6 +21,7 @@ import {
   contatoExistente,
   inboundIngestParams,
   normalizeInboundWhatsappMessage,
+  normalizeOwnWhatsappMessage,
   normalizeReceiptEvent,
   normalizeWhatsappTimestamp,
 } from "../_shared/whatsapp-conversation.ts";
@@ -224,6 +226,61 @@ async function handleWebhook(req: Request): Promise<Response> {
       : json({ ok: true, ignored: "envio-desconhecido" });
   }
 
+  const propria = normalizeOwnWhatsappMessage(body);
+  if (propria) {
+    // Digitada no aparelho: entra no histórico e a IA sai da conversa. O eco do que nós mesmos
+    // enviamos já está gravado (esperamos o registro terminar antes de decidir).
+    const tratar = async () => {
+      const existe = async () => {
+        const { data } = await admin
+          .from("wa_mensagens")
+          .select("id")
+          .eq("org_id", inst.org_id)
+          .eq("instancia_id", inst.id)
+          .eq("externo_id", propria.externalId)
+          .limit(1)
+          .maybeSingle();
+        return Boolean(data);
+      };
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        if (await existe()) return;
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+      if (await existe()) return;
+      const conhecido = propria.phone
+        ? await contatoExistente(admin, inst.org_id, inst.id, propria.phone)
+        : null;
+      const { data: conversa } = await admin
+        .from("wa_conversas")
+        .select("id")
+        .eq("org_id", inst.org_id)
+        .eq("instancia_id", inst.id)
+        .eq("remote_contact_id", conhecido?.remoteId ?? propria.remoteId)
+        .maybeSingle();
+      if (!conversa) return;
+      await registrarMensagemDoDono(admin, {
+        orgId: inst.org_id,
+        instanciaId: inst.id,
+        userId: inst.user_id ?? null,
+        conversaId: conversa.id,
+        remoteId: conhecido?.remoteId ?? propria.remoteId,
+        phone: conhecido?.phone ?? propria.phone,
+        externalId: propria.externalId,
+        text: propria.text,
+        type: propria.type,
+        occurredAt: propria.occurredAt,
+      });
+    };
+    const trabalho = tratar().catch((err) =>
+      console.error("wa-webhook own message failed", err instanceof Error ? err.message : "erro"),
+    );
+    // deno-lint-ignore no-explicit-any
+    const runtime = (globalThis as any).EdgeRuntime;
+    if (runtime && typeof runtime.waitUntil === "function") runtime.waitUntil(trabalho);
+    else await trabalho;
+    return json({ ok: true, stored: true, own: true });
+  }
+
   const inbound = normalizeInboundWhatsappMessage(body);
   if (!inbound) return json({ ok: true, ignored: "not-supported-inbound", evento });
   // Mesma pessoa com e sem o 9 = uma conversa só.
@@ -249,12 +306,25 @@ async function handleWebhook(req: Request): Promise<Response> {
   if (persisted?.inserted && persisted?.conversation_id) {
     const { data: convAi } = await admin
       .from("wa_conversas")
-      .select("id,ai_enabled,ai_paused")
+      .select("id,ai_enabled,ai_paused,lead_id")
       .eq("id", persisted.conversation_id)
       .eq("org_id", inst.org_id)
       .maybeSingle();
 
-    if (convAi?.ai_enabled && !convAi?.ai_paused) {
+    const iaAtiva = Boolean(convAi?.ai_enabled && !convAi?.ai_paused);
+    // Sem IA na conversa ninguém mais lê o texto: o descadastro é tratado aqui, não se perde.
+    if (!iaAtiva && convAi && inbound.text) {
+      await registrarPedidoDeSaida(admin, {
+        orgId: inst.org_id,
+        conversaId: convAi.id,
+        leadId: convAi.lead_id ?? null,
+        texto: inbound.text,
+      }).catch((err) =>
+        console.error("wa-webhook opt-out failed", err instanceof Error ? err.message : "erro"),
+      );
+    }
+
+    if (iaAtiva) {
       const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
       const workerSecret =
         Deno.env.get("WA_WORKER_SECRET") ??

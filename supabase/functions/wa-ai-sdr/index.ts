@@ -62,6 +62,8 @@ function parseJsonFromLlm(raw: string): SdrResult | null {
   }
 }
 
+const ESPERA_MENSAGENS_MS = 8_000;
+
 const PROMPT_PADRAO =
   "Você é um SDR Autônomo consultivo. Conduza toda a qualificação e negociação inicial de forma cordial e objetiva, respondendo dúvidas e avançando o lead para proposta ou reunião.";
 
@@ -227,10 +229,9 @@ Use "lost" somente quando a pessoa recusar o contato ou o serviço (um "não" re
   }
 
   return {
-    reply:
-      "Perfeito! Obrigado pelo retorno. Já direcionei seu contato para um especialista do nosso time comercial dar sequência por aqui ou por ligação. Qual o melhor horário para falarmos?",
+    reply: "A IA não respondeu; a conversa precisa de atendimento humano.",
     stage: "responded",
-    reason: "Lead respondeu e foi encaminhado ao CRM Kanban",
+    reason: "IA indisponível: sem resposta automática",
     handoff_human: true,
   };
 }
@@ -268,6 +269,7 @@ Deno.serve(
     const conversationId =
       typeof body.conversation_id === "string" ? body.conversation_id.trim() : "";
     const inboundText = typeof body.inbound_text === "string" ? body.inbound_text.trim() : "";
+    const messageId = typeof body.message_id === "string" ? body.message_id.trim() : "";
 
     // Simulação interna: usa o modelo real e devolve resposta, tokens e custo. Não envia
     // mensagem nem grava nada.
@@ -337,10 +339,10 @@ Deno.serve(
       return json({ ok: true, skipped: "lead_opted_out" }, 200, req);
     }
 
-    const isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
+    let isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
     // Aviso ao vendedor, registrado na conversa (enviado ou não).
     const avisarVendedor = async (
-      resultado: "respondeu" | "aceitou" | "recusou",
+      resultado: "respondeu" | "aceitou" | "recusou" | "sem_ia",
       motivo?: string,
     ) => {
       let situacao = "nenhum vendedor com WhatsApp de alerta configurado";
@@ -388,7 +390,9 @@ Deno.serve(
                 ? "🚫 *Contato disse não no WhatsApp*"
                 : resultado === "aceitou"
                   ? "✅ *Pediu proposta ou atendimento: assuma a conversa*"
-                  : "🔔 *Lead respondeu no WhatsApp!*",
+                  : resultado === "sem_ia"
+                    ? "⚠️ *Lead respondeu e a IA não conseguiu atender: assuma a conversa*"
+                    : "🔔 *Lead respondeu no WhatsApp!*",
               `• *Empresa:* ${lead?.business_name ?? conversa.contact_name ?? "Contato"}`,
               `• *WhatsApp:* ${comNono(String(conversa.normalized_phone ?? ""))}`,
               inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
@@ -445,6 +449,36 @@ Deno.serve(
         .eq("org_id", orgId);
       await avisarVendedor("recusou", "Pediu para não receber mais mensagens.");
       return json({ ok: true, action: "opt_out" }, 200, req);
+    }
+
+    // Pessoa que manda várias mensagens seguidas recebe UMA resposta: só a invocação da mensagem
+    // mais recente continua, depois de um respiro para o resto chegar.
+    if (messageId) {
+      await new Promise((resolve) => setTimeout(resolve, ESPERA_MENSAGENS_MS));
+      const { data: maisNova } = await admin
+        .from("wa_mensagens")
+        .select("id")
+        .eq("conversa_id", conversa.id)
+        .eq("org_id", orgId)
+        .eq("direcao", "in")
+        .order("criado_em", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (maisNova && maisNova.id !== messageId) {
+        return json({ ok: true, skipped: "mensagem_mais_nova_chegou" }, 200, req);
+      }
+      // Durante o respiro alguém pode ter assumido a conversa.
+      const { data: atual } = await admin
+        .from("wa_conversas")
+        .select("ai_enabled,ai_paused,ai_turns_count")
+        .eq("id", conversa.id)
+        .eq("org_id", orgId)
+        .maybeSingle();
+      if (!atual?.ai_enabled || atual.ai_paused) {
+        return json({ ok: true, skipped: "ai_disabled_or_paused" }, 200, req);
+      }
+      conversa.ai_turns_count = atual.ai_turns_count;
+      isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
     }
 
     // 2) Move imediatamente o lead para Qualificação (enriched) assim que responde
@@ -540,6 +574,24 @@ Deno.serve(
       ia,
     );
     if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
+    // Sem IA funcionando não se inventa resposta ao cliente (a frase de reserva prometia um
+    // especialista que ninguém tinha acionado): o vendedor é avisado e assume.
+    if (ia.provedor === "frase_padrao") {
+      const { data: avisos } = await admin
+        .from("wa_conversa_notas")
+        .select("id")
+        .eq("conversa_id", conversa.id)
+        .eq("org_id", orgId)
+        .like("body", "[Alerta ao vendedor] sem_ia%")
+        .limit(1);
+      if (!avisos?.length) {
+        await avisarVendedor(
+          "sem_ia",
+          `IA indisponível (${ia.falhas.join(", ") || "sem chave de IA configurada"})`,
+        );
+      }
+      return json({ ok: true, action: "ia_indisponivel", ia }, 200, req);
+    }
     if (perguntasFeitas(history) >= MAX_PERGUNTAS) decision.reply = semPerguntas(decision.reply);
 
     // "responded" mantém o cartão em Qualificação; só aceite ou recusa o move.
@@ -585,6 +637,12 @@ Deno.serve(
     const recipient = conversa.normalized_phone || conversa.remote_contact_id;
     const sendResult = await enviarTextoInstancia(resolved.token, recipient, decision.reply);
     if (!sendResult.ok) {
+      await admin.from("wa_conversa_notas").insert({
+        org_id: orgId,
+        conversa_id: conversa.id,
+        author_id: null,
+        body: `[Agente IA] Não consegui enviar a resposta (HTTP ${sendResult.httpStatus ?? "?"}). Assuma a conversa.`,
+      });
       return json({ ok: false, error: "provider_send_failed", detail: sendResult.error }, 502, req);
     }
 
