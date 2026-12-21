@@ -73,18 +73,34 @@ begin
           where m.org_id = o.id and m.user_id <> target_id
         );
 
-      update public.leads set assigned_to = null where assigned_to = target_id;
-      update public.notificacoes set criado_por = null where criado_por = target_id;
-      update public.config_chaves set atualizado_por = null where atualizado_por = target_id;
-      update public.config_chaves_auditoria set alterado_por = null where alterado_por = target_id;
-      update public.apify_chaves set criado_por = null where criado_por = target_id;
-      update public.apify_chaves_auditoria set alterado_por = null where alterado_por = target_id;
-      update public.campanhas set dispatch_released_by = null where dispatch_released_by = target_id;
-      delete from public.convites where de_user_id = target_id or para_user_id = target_id or por_user_id = target_id;
+      if to_regclass('public.leads') is not null then
+        update public.leads set assigned_to = null where assigned_to = target_id;
+        delete from public.leads where user_id = target_id;
+      end if;
+      if to_regclass('public.notificacoes') is not null then
+        update public.notificacoes set criado_por = null where criado_por = target_id;
+      end if;
+      if to_regclass('public.config_chaves') is not null then
+        update public.config_chaves set atualizado_por = null where atualizado_por = target_id;
+      end if;
+      if to_regclass('public.config_chaves_auditoria') is not null then
+        update public.config_chaves_auditoria set alterado_por = null where alterado_por = target_id;
+      end if;
+      if to_regclass('public.apify_chaves') is not null then
+        update public.apify_chaves set criado_por = null where criado_por = target_id;
+      end if;
+      if to_regclass('public.apify_chaves_auditoria') is not null then
+        update public.apify_chaves_auditoria set alterado_por = null where alterado_por = target_id;
+      end if;
+      if to_regclass('public.campanhas') is not null then
+        update public.campanhas set dispatch_released_by = null where dispatch_released_by = target_id;
+        delete from public.campanhas where user_id = target_id;
+      end if;
+      if to_regclass('public.convites') is not null then
+        execute 'delete from public.convites where de_user_id = $1 or para_user_id = $1 or por_user_id = $1' using target_id;
+      end if;
 
       delete from public.wa_instancias where user_id = target_id;
-      delete from public.campanhas where user_id = target_id;
-      delete from public.leads where user_id = target_id;
       delete from public.redes_buscas where user_id = target_id;
       delete from public.sites_publicados where user_id = target_id;
       delete from public.api_consumption_logs where user_id = target_id;
