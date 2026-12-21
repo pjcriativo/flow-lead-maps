@@ -175,8 +175,11 @@ test("13. Respostas rápidas: lista scripts de wa_scripts, interpola {nome} e {e
 });
 
 // 14. Anexos
-test("14. Anexos: mídia não suportada é declarada indisponível e nunca simulada", () => {
-  assert.match(waConversas, /Envio de mídia indisponível/);
+test("14. Anexos: foto e áudio saem de verdade pela Edge, com erro real e sem simulação", () => {
+  assert.match(waConversas, /enviarMidiaConversa\(conversaId, arquivo/);
+  assert.match(waConversas, /Enviar foto/);
+  assert.match(waConversas, /Enviar áudio/);
+  assert.doesNotMatch(waConversas, /Envio de mídia indisponível/);
   assert.doesNotMatch(waConversas, /msg-doc-\$\{Date\.now\(\)\}/);
   assert.match(waConversas, /modalAnexo/);
   assert.match(waConversas, /Download/);

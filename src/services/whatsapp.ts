@@ -1189,6 +1189,28 @@ export async function responderConversa(
   });
 }
 
+/** Envia foto ou áudio do atendente pela mesma Edge e pelo mesmo número da conversa. */
+export async function enviarMidiaConversa(
+  conversaId: string,
+  arquivo: File,
+  legenda = "",
+  operationId: string = crypto.randomUUID(),
+): Promise<WaEnvioResultado> {
+  const context = await activeWhatsappOrganization();
+  const bytes = new Uint8Array(await arquivo.arrayBuffer());
+  let binario = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return invokeWhatsappEdge<WaEnvioResultado>("wa-responder", {
+    conversa_id: conversaId,
+    texto: legenda,
+    operation_id: operationId,
+    org_id: context.orgId,
+    midia: { mime: arquivo.type, base64: btoa(binario) },
+  });
+}
+
 /**
  * Consulta o que o BACKEND registrou para uma operação de envio, pelo id da operação — a única
  * forma segura de saber o desfecho quando a resposta HTTP se perdeu (CORS, rede, timeout).

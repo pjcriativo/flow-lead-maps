@@ -25,6 +25,7 @@ import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts
 import { canDispatchWithInstance } from "../_shared/whatsapp-instance-health.ts";
 import {
   checarSaudeChip,
+  enviarMidiaInstancia,
   enviarTextoInstancia,
   inicializarCofreWa,
   instanciaDaOrgComToken,
@@ -75,7 +76,34 @@ async function handleRequest(req: Request): Promise<Response> {
 
   const conversationId = String(body.conversa_id || "");
   const operationId = String(body.operation_id || "");
-  const text = String(body.texto || "").trim();
+  // Mídia do atendente: foto ou áudio em base64 (até 16 MB), guardada em bucket privado e enviada
+  // ao provedor por link assinado de curta duração.
+  const midiaEntrada =
+    body.midia && typeof body.midia === "object" ? (body.midia as Record<string, unknown>) : null;
+  let midia: { tipo: "image" | "audio"; bytes: Uint8Array; mime: string; nome: string } | null =
+    null;
+  if (midiaEntrada) {
+    const mime = String(midiaEntrada.mime || "")
+      .toLowerCase()
+      .split(";")[0]
+      .trim();
+    const tipo = mime.startsWith("image/") ? "image" : mime.startsWith("audio/") ? "audio" : null;
+    const base64 = typeof midiaEntrada.base64 === "string" ? midiaEntrada.base64 : "";
+    if (!tipo || !base64 || base64.length > 22_400_000)
+      return recusa("Envie uma foto ou um áudio de até 16 MB.", 422, "midia_invalida");
+    let bytes: Uint8Array;
+    try {
+      bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    } catch {
+      return recusa("Arquivo de mídia inválido.", 422, "midia_invalida");
+    }
+    if (bytes.length === 0 || bytes.length > 16 * 1024 * 1024)
+      return recusa("Envie uma foto ou um áudio de até 16 MB.", 422, "midia_invalida");
+    const extensao = (mime.split("/")[1] ?? "bin").replace(/[^a-z0-9]/g, "").slice(0, 8) || "bin";
+    midia = { tipo, bytes, mime, nome: `${tipo === "image" ? "foto" : "audio"}.${extensao}` };
+  }
+  const legenda = String(body.texto || "").trim();
+  const text = midia ? legenda || (midia.tipo === "image" ? "📷 Foto" : "🎤 Áudio") : legenda;
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (!uuid.test(conversationId) || !uuid.test(operationId) || !text || text.length > 4096)
     return recusa("Conversa, operação e mensagem válidas são obrigatórias.", 422);
@@ -255,7 +283,42 @@ async function handleRequest(req: Request): Promise<Response> {
 
   let sent;
   try {
-    sent = await enviarTextoInstancia(instance.token, conversation.normalized_phone, text);
+    if (midia) {
+      const caminho = `${context.orgId}/${conversation.id}/${operationId}.${midia.nome.split(".").pop()}`;
+      const { error: uploadError } = await admin.storage
+        .from("wa-midia")
+        .upload(caminho, midia.bytes, { contentType: midia.mime, upsert: true });
+      if (uploadError) {
+        // Nada saiu para o contato: falha limpa, sem "incerto".
+        console.error("wa-responder midia upload failed", uploadError.message);
+        await finalizar("failed", null, "midia_upload_falhou");
+        return resultado(
+          { id: reservation.message_id, status: "failed" },
+          { error: "Não foi possível preparar o arquivo para envio." },
+        );
+      }
+      const { data: assinado } = await admin.storage.from("wa-midia").createSignedUrl(caminho, 900);
+      if (!assinado?.signedUrl) {
+        await finalizar("failed", null, "midia_link_falhou");
+        return resultado(
+          { id: reservation.message_id, status: "failed" },
+          { error: "Não foi possível preparar o arquivo para envio." },
+        );
+      }
+      await admin
+        .from("wa_mensagens")
+        .update({ tipo: midia.tipo, media_url: caminho })
+        .eq("id", reservation.message_id)
+        .eq("org_id", context.orgId);
+      sent = await enviarMidiaInstancia(instance.token, conversation.normalized_phone, {
+        tipo: midia.tipo,
+        url: assinado.signedUrl,
+        legenda: legenda || undefined,
+        nomeArquivo: midia.nome,
+      });
+    } else {
+      sent = await enviarTextoInstancia(instance.token, conversation.normalized_phone, text);
+    }
   } catch (error) {
     // Sem resposta do provedor (rede/timeout): a mensagem PODE ter saído. Resultado incerto —
     // nunca "falhou" e nunca reenvio automático.

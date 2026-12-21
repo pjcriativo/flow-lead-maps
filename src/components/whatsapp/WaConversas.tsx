@@ -71,6 +71,7 @@ import {
   listarScripts,
   marcarConversaLida,
   obterKpisConversasWa,
+  enviarMidiaConversa,
   enviarRespostaConversa,
   sincronizarAvataresConversas,
   trocarNumeroConversaWa,
@@ -1204,9 +1205,37 @@ export function WaConversas() {
     textareaRef.current?.focus();
   };
 
-  const informarAnexoIndisponivel = () => {
-    setModalAnexo(false);
-    toast.info("Envio de mídia ainda não está disponível nesta etapa.");
+  const enviarMidia = async (arquivo: File | undefined, tipo: "image" | "audio") => {
+    if (!arquivo || !contatoAtivo || enviandoRef.current || contatoAtivo.chip?.arquivada) return;
+    if (!arquivo.type.startsWith(`${tipo}/`)) {
+      toast.error(tipo === "image" ? "Escolha uma imagem." : "Escolha um arquivo de áudio.");
+      return;
+    }
+    if (arquivo.size > 12 * 1024 * 1024) {
+      toast.error("O arquivo passa de 12 MB.");
+      return;
+    }
+    enviandoRef.current = true;
+    setEnviando(true);
+    setErroEnvio(null);
+    const conversaId = contatoAtivo.id;
+    try {
+      const resultado = await enviarMidiaConversa(conversaId, arquivo, textoMensagem.trim());
+      setModalAnexo(false);
+      if (resultado.ok) {
+        if (tipo === "image") setTextoMensagem("");
+        toast.success(tipo === "image" ? "Foto enviada." : "Áudio enviado.");
+      } else {
+        toast.error(resultado.error ?? "O WhatsApp não confirmou o envio. Confira antes de repetir.");
+      }
+    } catch (error) {
+      setErroEnvio(error instanceof Error ? error.message : "Não foi possível enviar o arquivo.");
+      toast.error(error instanceof Error ? error.message : "Não foi possível enviar o arquivo.");
+    } finally {
+      enviandoRef.current = false;
+      setEnviando(false);
+      void carregarDetalhes(conversaId).catch(() => undefined);
+    }
   };
 
   const etiquetasDisponiveis = useMemo(
@@ -2760,18 +2789,48 @@ export function WaConversas() {
                 Selecione um arquivo para enviar diretamente a {contatoAtivo.nome}:
               </div>
 
-              <button
-                onClick={informarAnexoIndisponivel}
-                className="flex w-full items-center gap-3 p-3 rounded-xl border border-white/5 bg-[#111723] text-left"
-              >
+              <label className="flex w-full cursor-pointer items-center gap-3 p-3 rounded-xl border border-white/5 bg-[#111723] text-left">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-700 text-white">
+                  <ImageIcon className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-white">Enviar foto</div>
+                  <div className="text-[11px] text-home-muted">
+                    JPG, PNG ou WebP. O texto digitado vai como legenda.
+                  </div>
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={enviando}
+                  onChange={(e) => {
+                    void enviarMidia(e.target.files?.[0], "image");
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <label className="flex w-full cursor-pointer items-center gap-3 p-3 rounded-xl border border-white/5 bg-[#111723] text-left">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-700 text-white">
                   <FileText className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-white">Envio de mídia indisponível</div>
-                  <div className="text-[11px] text-home-muted">Disponível em uma etapa futura.</div>
+                  <div className="text-xs font-bold text-white">Enviar áudio</div>
+                  <div className="text-[11px] text-home-muted">
+                    Arquivo de áudio (OGG, MP3, M4A). Até 12 MB.
+                  </div>
                 </div>
-              </button>
+                <input
+                  type="file"
+                  accept="audio/*"
+                  className="hidden"
+                  disabled={enviando}
+                  onChange={(e) => {
+                    void enviarMidia(e.target.files?.[0], "audio");
+                    e.target.value = "";
+                  }}
+                />
+              </label>
             </div>
 
             <div className="flex justify-end pt-2">

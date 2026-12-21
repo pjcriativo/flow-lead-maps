@@ -1753,6 +1753,45 @@ export async function enviarTextoInstancia(
   return { ...interpretarEnvio(r.ok, r.status, data), httpStatus: r.status };
 }
 
+/** Envia imagem ou áudio por UMA instância (Evolution GO `/send/media`, mídia por URL). Mesmo
+ * contrato de retorno do envio de texto: o erro REAL do provedor, nunca um "enviado" cego. */
+export async function enviarMidiaInstancia(
+  token: string,
+  number: string,
+  midia: { tipo: "image" | "audio"; url: string; legenda?: string; nomeArquivo?: string },
+  timeoutMs = 45_000,
+): Promise<{ ok: boolean; error?: string; data?: unknown; httpStatus: number }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let r: Response;
+  let raw: string;
+  try {
+    r = await fetch(`${waBase()}/send/media`, {
+      method: "POST",
+      headers: { apikey: token, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        number,
+        url: midia.url,
+        type: midia.tipo,
+        ...(midia.legenda && midia.tipo === "image" ? { caption: midia.legenda } : {}),
+        ...(midia.nomeArquivo ? { filename: midia.nomeArquivo } : {}),
+      }),
+      signal: controller.signal,
+    });
+    raw = await r.text();
+  } finally {
+    clearTimeout(timer);
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let data: any;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    data = { raw };
+  }
+  return { ...interpretarEnvio(r.ok, r.status, data), httpStatus: r.status };
+}
+
 /** Interpreta a resposta do /send/text. PURO (testável) — a Evolution GO às vezes responde
  * HTTP 200 com erro no corpo (ex.: instância não pareada → "the store doesn't contain a device
  * JID"). Confiar só no HTTP marca 'enviado' cego. Regra: HTTP não-ok OU corpo com erro/sucesso
