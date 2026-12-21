@@ -29,15 +29,10 @@ export type RespostaExclusaoApi = {
 const MOTIVOS_EXCLUSAO: Record<string, string> = {
   propria_conta: "Não é permitido excluir a própria conta administrativa.",
   conta_protegida: "Conta protegida (Super Admin).",
-  conta_com_acesso: "A conta está com acesso liberado. Bloqueie o acesso antes de excluir.",
   organizacao_com_outros_membros:
     "Usuário é proprietário de uma organização com outros membros ativos. Transfira a propriedade antes.",
   ultimo_admin_organizacao:
     "Usuário é o último administrador de uma organização. Promova outro administrador antes.",
-  chip_whatsapp_ativo:
-    "Há um chip WhatsApp conectado ou aguardando pareamento. Desconecte e remova o chip antes.",
-  conta_com_dados:
-    "Conta possui histórico operacional (leads, campanhas, buscas ou consumo). Marque a opção de remoção definitiva de dados para prosseguir.",
   usuario_nao_encontrado: "Usuário não encontrado no sistema.",
   confirmacao_invalida: "A confirmação digitada não confere.",
   usuarios_invalidos: "Nenhum usuário válido foi informado para exclusão.",
@@ -49,6 +44,10 @@ export function traduzirMotivoExclusao(reason?: string, detail?: string): string
   return detail ? `${base} (${detail})` : base;
 }
 
+/**
+ * Super Admin tem permissão total para excluir qualquer conta que não seja
+ * a própria conta administrativa nem outro Super Admin.
+ */
 export function avaliarElegibilidadeExclusao(
   user: UsuarioPlataforma,
   currentActorId?: string | null,
@@ -72,20 +71,6 @@ export function avaliarElegibilidadeExclusao(
     return {
       elegivel: false,
       motivoBloqueio: MOTIVOS_EXCLUSAO.conta_protegida,
-      temDadosHistoricos,
-    };
-  }
-  if (user.acesso_liberado) {
-    return {
-      elegivel: false,
-      motivoBloqueio: MOTIVOS_EXCLUSAO.conta_com_acesso,
-      temDadosHistoricos,
-    };
-  }
-  if (user.operacao.whatsapp.conectados > 0) {
-    return {
-      elegivel: false,
-      motivoBloqueio: MOTIVOS_EXCLUSAO.chip_whatsapp_ativo,
       temDadosHistoricos,
     };
   }
@@ -147,7 +132,7 @@ export function resumirRespostaExclusao(result: RespostaExclusaoApi): {
 
   if (deleted > 0) {
     mensagensSucesso.push(
-      `${deleted} conta${deleted === 1 ? "" : "s"} excluída${deleted === 1 ? "" : "s"} com sucesso.`,
+      `${deleted} conta${deleted === 1 ? "" : "s"} excluída${deleted === 1 ? "" : "s"} definitivamente.`,
     );
   }
 

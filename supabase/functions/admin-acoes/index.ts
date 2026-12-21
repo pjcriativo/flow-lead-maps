@@ -483,129 +483,26 @@ Deno.serve(
               continue;
             }
 
-            if (alvo.acesso_liberado === true) {
-              blockedCount++;
-              results.push({
-                user_id: targetId,
-                email: alvo.email,
-                status: "blocked",
-                reason: "conta_com_acesso",
-              });
-              continue;
-            }
-
-            // Verifica organizações próprias e vínculos de membros
+            // Super Admin tem permissão total para excluir usuário, histórico, campanhas e org solo.
             const { data: ownedOrgs } = await admin
               .from("orgs")
               .select("id")
               .eq("dono_user_id", targetId);
             const ownedOrgIds = (ownedOrgs ?? []).map((o: { id: string }) => o.id);
 
-            let hasOtherMembers = false;
+            const soloOrgIds: string[] = [];
             for (const orgId of ownedOrgIds) {
               const { count: otherMembers } = await admin
                 .from("memberships")
                 .select("id", { count: "exact", head: true })
                 .eq("org_id", orgId)
                 .neq("user_id", targetId);
-              if ((otherMembers ?? 0) > 0) {
-                hasOtherMembers = true;
-                break;
-              }
-            }
-            if (hasOtherMembers) {
-              blockedCount++;
-              results.push({
-                user_id: targetId,
-                email: alvo.email,
-                status: "blocked",
-                reason: "organizacao_com_outros_membros",
-              });
-              continue;
-            }
-
-            // Verifica se é o último admin de alguma outra organização
-            const { data: userMemberships } = await admin
-              .from("memberships")
-              .select("org_id, papel")
-              .eq("user_id", targetId);
-            let isLastAdminElsewhere = false;
-            for (const m of userMemberships ?? []) {
-              if (ownedOrgIds.includes(m.org_id)) continue;
-              if (m.papel === "admin") {
-                const { count: otherAdmins } = await admin
-                  .from("memberships")
-                  .select("id", { count: "exact", head: true })
-                  .eq("org_id", m.org_id)
-                  .eq("papel", "admin")
-                  .neq("user_id", targetId);
-                if ((otherAdmins ?? 0) === 0) {
-                  isLastAdminElsewhere = true;
-                  break;
-                }
-              }
-            }
-            if (isLastAdminElsewhere) {
-              blockedCount++;
-              results.push({
-                user_id: targetId,
-                email: alvo.email,
-                status: "blocked",
-                reason: "ultimo_admin_organizacao",
-              });
-              continue;
-            }
-
-            // Verifica chips WhatsApp conectados/aguardando
-            const { count: chipsAtivos } = await admin
-              .from("wa_instancias")
-              .select("id", { count: "exact", head: true })
-              .eq("user_id", targetId)
-              .in("status", ["conectado", "aguardando"]);
-            if ((chipsAtivos ?? 0) > 0) {
-              blockedCount++;
-              results.push({
-                user_id: targetId,
-                email: alvo.email,
-                status: "blocked",
-                reason: "chip_whatsapp_ativo",
-                chips: chipsAtivos,
-              });
-              continue;
-            }
-
-            // Se não for exclusão com dados, verifica se há histórico operacional
-            if (!allowWithData) {
-              const tablesToCount = [
-                "leads",
-                "api_consumption_logs",
-                "wa_instancias",
-                "redes_buscas",
-                "sites_publicados",
-                "campanhas",
-              ];
-              let dataCount = 0;
-              for (const tbl of tablesToCount) {
-                const { count } = await admin
-                  .from(tbl)
-                  .select("id", { count: "exact", head: true })
-                  .eq("user_id", targetId);
-                dataCount += count ?? 0;
-              }
-              if (dataCount > 0) {
-                blockedCount++;
-                results.push({
-                  user_id: targetId,
-                  email: alvo.email,
-                  status: "blocked",
-                  reason: "conta_com_dados",
-                  records: dataCount,
-                });
-                continue;
+              if ((otherMembers ?? 0) === 0) {
+                soloOrgIds.push(orgId);
               }
             }
 
-            // Limpeza segura de referências não-cascateadas (preservando dados de terceiros)
+            // Limpeza segura de referências e dados do usuário (preservando orgs com outros membros)
             const cleanupOps = [
               admin.from("leads").update({ assigned_to: null }).eq("assigned_to", targetId),
               admin.from("notificacoes").update({ criado_por: null }).eq("criado_por", targetId),
@@ -632,11 +529,25 @@ Deno.serve(
                 .or(
                   `de_user_id.eq.${targetId},para_user_id.eq.${targetId},por_user_id.eq.${targetId}`,
                 ),
+              admin.from("wa_instancias").delete().eq("user_id", targetId),
+              admin.from("campanhas").delete().eq("user_id", targetId),
+              admin.from("leads").delete().eq("user_id", targetId),
+              admin.from("redes_buscas").delete().eq("user_id", targetId),
+              admin.from("sites_publicados").delete().eq("user_id", targetId),
+              admin.from("api_consumption_logs").delete().eq("user_id", targetId),
             ];
             await Promise.allSettled(cleanupOps);
 
-            if (ownedOrgIds.length > 0) {
-              await admin.from("orgs").delete().in("id", ownedOrgIds);
+            if (soloOrgIds.length > 0) {
+              await Promise.allSettled([
+                admin.from("wa_instancias").delete().in("org_id", soloOrgIds),
+                admin.from("campanhas").delete().in("org_id", soloOrgIds),
+                admin.from("leads").delete().in("org_id", soloOrgIds),
+                admin.from("redes_buscas").delete().in("org_id", soloOrgIds),
+                admin.from("sites_publicados").delete().in("org_id", soloOrgIds),
+                admin.from("api_consumption_logs").delete().in("org_id", soloOrgIds),
+              ]);
+              await admin.from("orgs").delete().in("id", soloOrgIds);
             }
 
             const { error: authErr } = await admin.auth.admin.deleteUser(targetId);

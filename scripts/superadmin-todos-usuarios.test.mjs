@@ -66,7 +66,7 @@ test("Prompt 59 UI: Layout aprovado (4 KPIs + Análise de consumo + Uso da plata
   assert.equal(uiSrc.includes("Diretório de usuários"), false, "Layout antigo cancelado não deve existir");
 });
 
-test("Prompt 57 Exclusão: Elegibilidade, proteção de super admin, acesso liberado e WhatsApp ativo", () => {
+test("Prompt 57 Exclusão: Super Admin tem permissão total (só protege própria conta e outros Super Admins)", () => {
   const actorId = "99999999-9999-9999-9999-999999999999";
 
   const pendenteLimpo = makeUser();
@@ -89,6 +89,21 @@ test("Prompt 57 Exclusão: Elegibilidade, proteção de super admin, acesso libe
     temDadosHistoricos: true,
   });
 
+  const contaLiberada = makeUser({
+    id: "44444444-4444-4444-4444-444444444444",
+    acesso_liberado: true,
+  });
+  assert.equal(avaliarElegibilidadeExclusao(contaLiberada, actorId).elegivel, true);
+
+  const comChipAtivo = makeUser({
+    id: "55555555-5555-5555-5555-555555555555",
+    operacao: {
+      ...makeUser().operacao,
+      whatsapp: { total: 1, conectados: 1, numeros: [] },
+    },
+  });
+  assert.equal(avaliarElegibilidadeExclusao(comChipAtivo, actorId).elegivel, true);
+
   const proprioAdmin = makeUser({ id: actorId, is_super_admin: true, acesso_liberado: true });
   assert.equal(avaliarElegibilidadeExclusao(proprioAdmin, actorId).elegivel, false);
 
@@ -98,23 +113,11 @@ test("Prompt 57 Exclusão: Elegibilidade, proteção de super admin, acesso libe
   });
   assert.equal(avaliarElegibilidadeExclusao(outroSuperAdmin, actorId).elegivel, false);
 
-  const contaLiberada = makeUser({
-    id: "44444444-4444-4444-4444-444444444444",
-    acesso_liberado: true,
-  });
-  assert.equal(avaliarElegibilidadeExclusao(contaLiberada, actorId).elegivel, false);
-
-  const comChipAtivo = makeUser({
-    id: "55555555-5555-5555-5555-555555555555",
-    operacao: {
-      ...makeUser().operacao,
-      whatsapp: { total: 1, conectados: 1, numeros: [] },
-    },
-  });
-  assert.equal(avaliarElegibilidadeExclusao(comChipAtivo, actorId).elegivel, false);
+  assert.equal(uiSrc.includes("from \"sonner\""), false, "Não deve usar toast no topo do navegador");
+  assert.equal(uiSrc.includes("feedbackModal"), true, "Deve usar pop-up centralizado");
 });
 
-test("Prompt 57 Exclusão em lote: Particiona elegíveis vs protegidas com motivos claros", () => {
+test("Prompt 57 Exclusão em lote: Particiona elegíveis vs protegidas (Super Admins)", () => {
   const actorId = "99999999-9999-9999-9999-999999999999";
   const u1 = makeUser({ id: "11111111-1111-1111-1111-111111111111", email: "ok@teste.com" });
   const u2 = makeUser({
@@ -126,9 +129,8 @@ test("Prompt 57 Exclusão em lote: Particiona elegíveis vs protegidas com motiv
 
   const lote = particionarLoteExclusao([u1, u2, u3], actorId);
   assert.equal(lote.total, 3);
-  assert.equal(lote.elegiveis.length, 1);
-  assert.equal(lote.elegiveis[0].email, "ok@teste.com");
-  assert.equal(lote.protegidas.length, 2);
+  assert.equal(lote.elegiveis.length, 2);
+  assert.equal(lote.protegidas.length, 1);
 });
 
 test("Prompt 57 Exclusão: Tratamento de respostas de sucesso, bloqueio, erro de banco/Auth e ok=false", () => {
@@ -171,11 +173,9 @@ test("Prompt 57 Exclusão: Tratamento de respostas de sucesso, bloqueio, erro de
   assert.match(orgRes.mensagensAviso[0], /último administrador/);
 });
 
-test("Prompt 57 Backend: admin-acoes protege orgs/último admin, limpa FKs não-cascateadas e usa Auth deleteUser + auditoria", () => {
+test("Prompt 57 Backend: admin-acoes protege super admins, limpa FKs não-cascateadas e usa Auth deleteUser + auditoria", () => {
   assert.equal(edgeSrc.includes("propria_conta"), true);
-  assert.equal(edgeSrc.includes("organizacao_com_outros_membros"), true);
-  assert.equal(edgeSrc.includes("ultimo_admin_organizacao"), true);
-  assert.equal(edgeSrc.includes("chip_whatsapp_ativo"), true);
+  assert.equal(edgeSrc.includes("conta_protegida"), true);
   assert.equal(edgeSrc.includes("admin.auth.admin.deleteUser"), true);
   assert.equal(edgeSrc.includes("admin_user_deleted"), true);
 });

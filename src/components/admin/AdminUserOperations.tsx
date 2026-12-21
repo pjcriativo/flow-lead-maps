@@ -39,7 +39,6 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
   adminAcao,
@@ -420,8 +419,12 @@ export function AdminUserOperations({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<UsuarioPlataforma[]>([]);
   const [deleteConfirm, setDeleteConfirm] = useState("");
-  const [deleteWithData, setDeleteWithData] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [feedbackModal, setFeedbackModal] = useState<{
+    tipo: "sucesso" | "aviso" | "erro";
+    titulo: string;
+    mensagens: string[];
+  } | null>(null);
 
   const [addOpen, setAddOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
@@ -573,25 +576,45 @@ export function AdminUserOperations({
       return next;
     });
 
+  const notificarCentro = (
+    tipo: "sucesso" | "aviso" | "erro",
+    titulo: string,
+    mensagens: string | string[],
+  ) => {
+    setFeedbackModal({
+      tipo,
+      titulo,
+      mensagens: Array.isArray(mensagens) ? mensagens : [mensagens],
+    });
+  };
+
   const addUser = async () => {
     const validation = validarEmailAutentico(newEmail);
     if (!validation.valido) {
-      toast.error(validation.motivo ?? "Informe um e-mail válido.");
+      notificarCentro("erro", "E-mail inválido", validation.motivo ?? "Informe um e-mail válido.");
       return;
     }
     setBusy(true);
     try {
       const result = await adminAcao("user_add", { email: newEmail.trim() });
       if (!result.ok) {
-        toast.error(result.detalhe ?? result.reason ?? "Não foi possível criar a conta.");
+        notificarCentro(
+          "erro",
+          "Não foi possível criar a conta",
+          result.detalhe ?? result.reason ?? "Falha ao criar conta.",
+        );
         return;
       }
-      toast.success("Conta criada e liberada.");
       setAddOpen(false);
       setNewEmail("");
       onMudou();
+      notificarCentro("sucesso", "Conta criada", "A conta foi criada e liberada com sucesso.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Erro ao criar conta.");
+      notificarCentro(
+        "erro",
+        "Erro ao criar conta",
+        error instanceof Error ? error.message : "Erro ao criar conta.",
+      );
     } finally {
       setBusy(false);
     }
@@ -606,14 +629,28 @@ export function AdminUserOperations({
         ...(planId ? { plano_id: planId } : {}),
       });
       if (!result.ok) {
-        toast.error(result.detalhe ?? result.reason ?? "Não foi possível alterar o acesso.");
+        notificarCentro(
+          "erro",
+          "Não foi possível alterar o acesso",
+          result.detalhe ?? result.reason ?? "Falha ao alterar o acesso.",
+        );
         return;
       }
-      toast.success(enabled ? "Acesso liberado." : "Acesso bloqueado.");
       setAccessUser(null);
       onMudou();
+      notificarCentro(
+        "sucesso",
+        enabled ? "Acesso liberado" : "Acesso bloqueado",
+        enabled
+          ? `O acesso de ${user.email} foi liberado.`
+          : `O acesso de ${user.email} foi bloqueado.`,
+      );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Erro ao alterar acesso.");
+      notificarCentro(
+        "erro",
+        "Erro ao alterar acesso",
+        error instanceof Error ? error.message : "Erro ao alterar acesso.",
+      );
     } finally {
       setRowBusy(null);
     }
@@ -637,7 +674,11 @@ export function AdminUserOperations({
           plano_id: editPlanId,
         });
         if (!r.ok) {
-          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar o plano.");
+          notificarCentro(
+            "erro",
+            "Falha ao atualizar plano",
+            r.detalhe ?? r.reason ?? "Falha ao atualizar o plano.",
+          );
           return;
         }
       }
@@ -648,7 +689,11 @@ export function AdminUserOperations({
           limite: leadsVal,
         });
         if (!r.ok) {
-          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar limite de leads.");
+          notificarCentro(
+            "erro",
+            "Falha ao atualizar limite",
+            r.detalhe ?? r.reason ?? "Falha ao atualizar limite de leads.",
+          );
           return;
         }
       }
@@ -659,7 +704,11 @@ export function AdminUserOperations({
           limite: sitesVal,
         });
         if (!r.ok) {
-          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar limite de sites.");
+          notificarCentro(
+            "erro",
+            "Falha ao atualizar limite",
+            r.detalhe ?? r.reason ?? "Falha ao atualizar limite de sites.",
+          );
           return;
         }
       }
@@ -670,15 +719,23 @@ export function AdminUserOperations({
           bonus: bonusVal,
         });
         if (!r.ok) {
-          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar bônus de sites.");
+          notificarCentro(
+            "erro",
+            "Falha ao atualizar bônus",
+            r.detalhe ?? r.reason ?? "Falha ao atualizar bônus de sites.",
+          );
           return;
         }
       }
-      toast.success("Plano e cotas atualizados.");
       setEditPlanUser(null);
       onMudou();
+      notificarCentro("sucesso", "Plano atualizado", "Plano e cotas atualizados com sucesso.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Erro ao salvar alterações.");
+      notificarCentro(
+        "erro",
+        "Erro ao salvar alterações",
+        error instanceof Error ? error.message : "Erro ao salvar alterações.",
+      );
     } finally {
       setBusy(false);
     }
@@ -687,7 +744,6 @@ export function AdminUserOperations({
   const openBulkDelete = () => {
     setDeleteTargets(selectedUsers);
     setDeleteConfirm("");
-    setDeleteWithData(false);
     setDeleteError(null);
     setDeleteOpen(true);
   };
@@ -695,7 +751,6 @@ export function AdminUserOperations({
   const deleteSingleUser = (user: UsuarioPlataforma) => {
     setDeleteTargets([user]);
     setDeleteConfirm("");
-    setDeleteWithData(false);
     setDeleteError(null);
     setDeleteOpen(true);
   };
@@ -710,29 +765,18 @@ export function AdminUserOperations({
     setBusy(true);
     setDeleteError(null);
     try {
-      let rawResult: RespostaExclusaoApi;
-
-      if (elegiveis.length === 1 && deleteWithData) {
-        rawResult = await adminAcao("user_delete_forced", {
-          user_id: elegiveis[0].id,
-          confirmar_email: elegiveis[0].email,
-        });
-      } else if (elegiveis.length === 1) {
-        rawResult = await adminAcao("user_delete", {
-          user_id: elegiveis[0].id,
-          allow_with_data: false,
-        });
-      } else {
-        rawResult = await adminAcao("users_delete_bulk", {
-          user_ids: elegiveis.map((u) => u.id),
-          allow_with_data: false,
-        });
-      }
+      const rawResult: RespostaExclusaoApi =
+        elegiveis.length === 1
+          ? await adminAcao("user_delete", {
+              user_id: elegiveis[0].id,
+              allow_with_data: true,
+            })
+          : await adminAcao("users_delete_bulk", {
+              user_ids: elegiveis.map((u) => u.id),
+              allow_with_data: true,
+            });
 
       const summary = resumirRespostaExclusao(rawResult);
-      for (const msg of summary.mensagensSucesso) toast.success(msg);
-      for (const msg of summary.mensagensAviso) toast.warning(msg);
-      for (const msg of summary.mensagensErro) toast.error(msg);
 
       if (summary.deleted > 0) {
         const removedSet = new Set(
@@ -742,8 +786,18 @@ export function AdminUserOperations({
         setDeleteOpen(false);
         setDeleteTargets([]);
         setDeleteConfirm("");
-        setDeleteWithData(false);
         onMudou();
+
+        const msgs = [
+          ...summary.mensagensSucesso,
+          ...summary.mensagensAviso,
+          ...summary.mensagensErro,
+        ];
+        notificarCentro(
+          summary.mensagensErro.length > 0 || summary.mensagensAviso.length > 0 ? "aviso" : "sucesso",
+          "Resultado da exclusão",
+          msgs,
+        );
       } else {
         setDeleteError(
           summary.mensagensErro[0] ??
@@ -754,7 +808,6 @@ export function AdminUserOperations({
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Erro ao processar exclusão.";
       setDeleteError(msg);
-      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -802,9 +855,6 @@ export function AdminUserOperations({
   };
 
   const singleDeleteTarget = deleteTargets.length === 1 ? deleteTargets[0] : null;
-  const singleDeleteCheck = singleDeleteTarget
-    ? avaliarElegibilidadeExclusao(singleDeleteTarget, actorId)
-    : null;
 
   return (
     <div className="space-y-5">
@@ -1500,7 +1550,11 @@ export function AdminUserOperations({
             />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAddOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setAddOpen(false)}
+              className="border-[#232732] bg-[#161820] text-slate-200 hover:bg-[#1E222A] hover:text-white"
+            >
               Cancelar
             </Button>
             <Button
@@ -1541,7 +1595,11 @@ export function AdminUserOperations({
             </select>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAccessUser(null)}>
+            <Button
+              variant="outline"
+              onClick={() => setAccessUser(null)}
+              className="border-[#232732] bg-[#161820] text-slate-200 hover:bg-[#1E222A] hover:text-white"
+            >
               Cancelar
             </Button>
             <Button
@@ -1616,7 +1674,11 @@ export function AdminUserOperations({
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditPlanUser(null)}>
+            <Button
+              variant="outline"
+              onClick={() => setEditPlanUser(null)}
+              className="border-[#232732] bg-[#161820] text-slate-200 hover:bg-[#1E222A] hover:text-white"
+            >
               Cancelar
             </Button>
             <Button
@@ -1639,7 +1701,6 @@ export function AdminUserOperations({
           if (!open) {
             setDeleteTargets([]);
             setDeleteConfirm("");
-            setDeleteWithData(false);
             setDeleteError(null);
           }
         }}
@@ -1651,8 +1712,8 @@ export function AdminUserOperations({
               {singleDeleteTarget ? "Excluir conta de usuário?" : "Excluir contas selecionadas?"}
             </DialogTitle>
             <DialogDescription className="text-slate-400">
-              Esta ação revoga o acesso no Supabase Auth. Dados compartilhados de outras
-              organizações e contas protegidas são preservados.
+              Esta ação exclui definitivamente a conta, histórico, leads, campanhas e acessos do
+              usuário selecionado. Contas de Super Admin são preservadas.
             </DialogDescription>
           </DialogHeader>
 
@@ -1693,19 +1754,6 @@ export function AdminUserOperations({
             </div>
           )}
 
-          {singleDeleteTarget && singleDeleteCheck?.temDadosHistoricos && (
-            <label className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs cursor-pointer">
-              <Checkbox
-                checked={deleteWithData}
-                onCheckedChange={(value) => setDeleteWithData(value === true)}
-              />
-              <span className="text-slate-200">
-                <strong className="text-red-300">Remover também histórico operacional</strong>{" "}
-                (leads, campanhas, buscas e instâncias desta conta). Ação irreversível.
-              </span>
-            </label>
-          )}
-
           {deleteError && (
             <div className="rounded-xl border border-red-500/40 bg-red-500/15 p-3 text-xs text-red-200">
               <p className="font-semibold">Não foi possível concluir a exclusão:</p>
@@ -1725,7 +1773,12 @@ export function AdminUserOperations({
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={busy}>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteOpen(false)}
+              disabled={busy}
+              className="border-[#232732] bg-[#161820] text-slate-200 hover:bg-[#1E222A] hover:text-white"
+            >
               Cancelar
             </Button>
             <Button
@@ -1739,6 +1792,46 @@ export function AdminUserOperations({
             >
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Confirmar exclusão
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Pop-up centralizado de notificação (sem toasts no topo do navegador) */}
+      <Dialog open={Boolean(feedbackModal)} onOpenChange={(open) => !open && setFeedbackModal(null)}>
+        <DialogContent className="max-w-md border-[#232732] bg-[#12141A] text-white">
+          <DialogHeader>
+            <DialogTitle
+              className={cn(
+                "flex items-center gap-2",
+                feedbackModal?.tipo === "erro"
+                  ? "text-red-400"
+                  : feedbackModal?.tipo === "aviso"
+                    ? "text-amber-300"
+                    : "text-emerald-400",
+              )}
+            >
+              {feedbackModal?.tipo === "erro" ? (
+                <AlertTriangle className="h-5 w-5" />
+              ) : feedbackModal?.tipo === "aviso" ? (
+                <AlertTriangle className="h-5 w-5" />
+              ) : (
+                <CheckCircle2 className="h-5 w-5" />
+              )}
+              {feedbackModal?.titulo}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5 text-xs text-slate-200">
+            {feedbackModal?.mensagens.map((msg, i) => (
+              <p key={i}>{msg}</p>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button
+              onClick={() => setFeedbackModal(null)}
+              className="bg-[#F97316] font-bold text-black hover:bg-[#FB923C]"
+            >
+              Entendi
             </Button>
           </DialogFooter>
         </DialogContent>
