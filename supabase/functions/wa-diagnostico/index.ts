@@ -563,6 +563,233 @@ Deno.serve(async (request) => {
       limpeza,
     });
   }
+  if (body.modo === "auditoria_1221") {
+    // Prova, no ambiente real e SEM ENVIAR NADA nem chamar IA, as correções de 21/12/2026:
+    // descadastro sem IA, mensagem digitada no aparelho (e eco do que enviamos) e rodízio com
+    // lista de chips. Usa contatos 55000000000xx inexistentes e apaga tudo ao final.
+    const alvo = urlWebhookRecebimento();
+    const nomeInstancia = String(body.instancia ?? "");
+    const nomeOutro = String(body.outra_instancia ?? "");
+    if (!alvo || !nomeInstancia) return json({ erro: "webhook_ou_instancia_ausente" }, 422);
+    const { data: instancia } = await admin
+      .from("wa_instancias")
+      .select("id,org_id,nome,user_id")
+      .eq("nome", nomeInstancia)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (!instancia) return json({ erro: "instancia_nao_encontrada" }, 404);
+    const remoteA = "5500000000001@s.whatsapp.net";
+    const remoteB = "5500000000002@s.whatsapp.net";
+    const { count: jaExiste } = await admin
+      .from("wa_conversas")
+      .select("id", { count: "exact", head: true })
+      .eq("org_id", instancia.org_id)
+      .in("remote_contact_id", [remoteA, remoteB]);
+    if ((jaExiste ?? 0) > 0) return json({ erro: "contato_de_teste_ja_existe" }, 409);
+
+    const relatorio: Record<string, unknown> = {};
+    const dorme = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const entregar = async (remote: string, id: string, texto: string, deMim: boolean) => {
+      const resposta = await fetch(alvo, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event: "Message",
+          instanceId: instancia.id,
+          instanceName: instancia.nome,
+          data: {
+            Info: {
+              Chat: remote,
+              Sender: remote,
+              IsFromMe: deMim,
+              IsGroup: false,
+              ID: id,
+              Type: "text",
+              PushName: "Teste Auditoria",
+              Timestamp: new Date().toISOString(),
+            },
+            Message: { conversation: texto },
+          },
+        }),
+      });
+      await resposta.text().catch(() => "");
+      return resposta.status;
+    };
+    const conversaDe = async (remote: string) =>
+      (
+        await admin
+          .from("wa_conversas")
+          .select("id,lead_id,ai_enabled,ai_paused,unread_count")
+          .eq("org_id", instancia.org_id)
+          .eq("instancia_id", instancia.id)
+          .eq("remote_contact_id", remote)
+          .maybeSingle()
+      ).data;
+    const marca = `AUD${Date.now()}`;
+    let leadId: string | null = null;
+    try {
+      // 1) Descadastro sem IA na conversa (lead de teste ligado pelo telefone).
+      const { data: lead, error: leadErro } = await admin
+        .from("leads")
+        .insert({
+          org_id: instancia.org_id,
+          user_id: instancia.user_id,
+          business_name: "Teste Auditoria (apagar)",
+          whatsapp: "5500000000001",
+          status: "contacted",
+        })
+        .select("id")
+        .maybeSingle();
+      leadId = lead?.id ?? null;
+      relatorio.lead_de_teste = leadId ? "criado" : `falhou:${leadErro?.code ?? "?"}`;
+      relatorio.http_msg_comum = await entregar(
+        remoteA,
+        `${marca}A1`,
+        "quero parar de perder clientes",
+        false,
+      );
+      const antes = await conversaDe(remoteA);
+      relatorio.conversa_ligada_ao_lead = antes?.lead_id === leadId;
+      const { data: leadAntes } = await admin
+        .from("leads")
+        .select("whatsapp_opt_out,status")
+        .eq("id", leadId ?? "")
+        .maybeSingle();
+      relatorio.frase_comum_nao_descadastra = leadAntes?.whatsapp_opt_out !== true;
+      relatorio.http_msg_saida = await entregar(
+        remoteA,
+        `${marca}A2`,
+        "Não quero mais receber mensagens",
+        false,
+      );
+      await dorme(2500);
+      const depois = await conversaDe(remoteA);
+      const { data: leadDepois } = await admin
+        .from("leads")
+        .select("whatsapp_opt_out,status")
+        .eq("id", leadId ?? "")
+        .maybeSingle();
+      const { count: notas } = await admin
+        .from("wa_conversa_notas")
+        .select("id", { count: "exact", head: true })
+        .eq("conversa_id", depois?.id ?? "")
+        .like("body", "[Descadastro]%");
+      relatorio.descadastro_sem_ia = {
+        ia_estava_ligada: depois?.ai_enabled === true,
+        lead_descadastrado: leadDepois?.whatsapp_opt_out === true,
+        lead_etapa: leadDepois?.status ?? null,
+        ia_pausada: depois?.ai_paused === true,
+        nota_registrada: (notas ?? 0) === 1,
+      };
+
+      // 2) Mensagem digitada no aparelho e eco do que o sistema mesmo enviou.
+      relatorio.http_msg_b = await entregar(remoteB, `${marca}B0`, "oi", false);
+      const convB = await conversaDe(remoteB);
+      if (convB?.id) {
+        await admin
+          .from("wa_conversas")
+          .update({ ai_enabled: true, ai_paused: false })
+          .eq("id", convB.id)
+          .eq("org_id", instancia.org_id);
+        await admin.from("wa_mensagens").insert({
+          user_id: instancia.user_id,
+          org_id: instancia.org_id,
+          instancia_id: instancia.id,
+          conversa_id: convB.id,
+          numero: "5500000000002",
+          remote_contact_id: remoteB,
+          direcao: "out",
+          tipo: "text",
+          texto: "enviada pelo sistema",
+          externo_id: `${marca}ECO`,
+          status: "sent",
+          lida: true,
+          criado_em: new Date().toISOString(),
+        });
+        await entregar(remoteB, `${marca}ECO`, "enviada pelo sistema", true);
+        await dorme(3500);
+        const aposEco = await conversaDe(remoteB);
+        const { count: copias } = await admin
+          .from("wa_mensagens")
+          .select("id", { count: "exact", head: true })
+          .eq("org_id", instancia.org_id)
+          .eq("externo_id", `${marca}ECO`);
+        relatorio.eco_do_sistema = { ia_continua_ligada: aposEco?.ai_paused === false, copias };
+        await entregar(remoteB, `${marca}HUM`, "digitada no celular", true);
+        await dorme(12000);
+        const aposHumano = await conversaDe(remoteB);
+        const { data: humana } = await admin
+          .from("wa_mensagens")
+          .select("direcao,texto")
+          .eq("org_id", instancia.org_id)
+          .eq("externo_id", `${marca}HUM`)
+          .maybeSingle();
+        relatorio.digitada_no_aparelho = {
+          entrou_no_historico: humana?.direcao === "out",
+          ia_pausada: aposHumano?.ai_paused === true,
+        };
+      } else {
+        relatorio.digitada_no_aparelho = "conversa_b_nao_criada";
+      }
+
+      // 3) Rodízio restrito à lista da campanha (só leitura de saúde, nada é enviado).
+      if (nomeOutro) {
+        const { data: outra } = await admin
+          .from("wa_instancias")
+          .select("id")
+          .eq("org_id", instancia.org_id)
+          .eq("nome", nomeOutro)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (outra) {
+          const so = await selecionarChipParaEnvio(
+            admin,
+            instancia.org_id,
+            instancia.id,
+            Date.now(),
+            [outra.id],
+          );
+          relatorio.rodizio_com_lista = {
+            escolhido_na_lista: so.escolha.chipId === outra.id,
+            chips_considerados: so.chips.length,
+          };
+        }
+      }
+    } finally {
+      const { data: convs } = await admin
+        .from("wa_conversas")
+        .select("id")
+        .eq("org_id", instancia.org_id)
+        .in("remote_contact_id", [remoteA, remoteB]);
+      const ids = (convs ?? []).map((c: { id: string }) => c.id);
+      if (ids.length) {
+        await admin.from("wa_conversas").delete().in("id", ids).eq("org_id", instancia.org_id);
+      }
+      if (leadId)
+        await admin.from("leads").delete().eq("id", leadId).eq("org_id", instancia.org_id);
+      const { count: sobrasConv } = await admin
+        .from("wa_conversas")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", instancia.org_id)
+        .in("remote_contact_id", [remoteA, remoteB]);
+      const { count: sobrasMsg } = await admin
+        .from("wa_mensagens")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", instancia.org_id)
+        .like("externo_id", `${marca}%`);
+      const { count: sobrasLead } = await admin
+        .from("leads")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", instancia.org_id)
+        .eq("business_name", "Teste Auditoria (apagar)");
+      relatorio.limpeza = {
+        conversas_restantes: sobrasConv ?? null,
+        mensagens_restantes: sobrasMsg ?? null,
+        leads_restantes: sobrasLead ?? null,
+      };
+    }
+    return json({ configurado: true, ...relatorio });
+  }
   if (body.modo === "webhooks") {
     // aplicar=false só relata; aplicar=true reaplica o webhook nos chips CONECTADOS sem ele.
     // Nunca desconecta, nunca envia mensagem, nunca cria/exclui instância.
