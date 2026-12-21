@@ -9808,6 +9808,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      excluir_campanha: {
+        Args: { p_campanha: string }
+        Returns: Json
+      }
       wa_set_instance_priority: {
         Args: {
           p_actor: string

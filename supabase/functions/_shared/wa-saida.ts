@@ -21,7 +21,15 @@ export async function registrarPedidoDeSaida(
 ): Promise<boolean> {
   if (!input.texto || !pedidoDeSaida(input.texto)) return false;
   const agora = new Date().toISOString();
+  let jaDescadastrado = false;
   if (input.leadId) {
+    const { data: atual } = await admin
+      .from("leads")
+      .select("whatsapp_opt_out")
+      .eq("id", input.leadId)
+      .eq("org_id", input.orgId)
+      .maybeSingle();
+    jaDescadastrado = atual?.whatsapp_opt_out === true;
     await admin
       .from("leads")
       .update({ whatsapp_opt_out: true, whatsapp_opt_out_at: agora })
@@ -44,7 +52,8 @@ export async function registrarPedidoDeSaida(
     org_id: input.orgId,
     conversa_id: input.conversaId,
     author_id: null,
-    body: `[Descadastro] Pediu para não receber mais mensagens: "${trecho(input.texto, 100)}"`,
+    // Cada pedido deixa a própria nota, mesmo com o contato já descadastrado antes.
+    body: `[Descadastro] Pediu para não receber mais mensagens: "${trecho(input.texto, 100)}"${jaDescadastrado ? " (contato já estava descadastrado)" : ""}`,
   });
   return true;
 }

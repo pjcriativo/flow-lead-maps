@@ -40,3 +40,14 @@ rodízio de chips intacto (nenhum arquivo de rodízio tocado, nenhum número exc
 - Dado de teste: lead órfão duplicado do 4716 removido; contato de teste reautorizado (opt-out falso).
 - Banco confirmou os defeitos: "não tenho interesse" tinha sido gravado como opt-out; 10 mensagens de
   1 contato; 3 campanhas "ativa" com fila vazia.
+
+## Reteste da Camila (21/12, cliente 4716, chip 4998) — correções
+| Item | Causa e correção | Para valer em produção |
+|---|---|---|
+| 2 proposta repetida | O modelo ainda confirmava de novo. Agora, com aceite já avisado nas últimas 24 h, o SDR só grava nota e não responde nem alerta | publicar `wa-ai-sdr` |
+| 3 não qualificado x descadastro | Código já separa (`recusaDeInteresse`). A `wa-webhook` importa `wa-recusa`/`wa-saida` e NÃO estava na lista publicada: pode estar rodando a regex antiga, que tratava "não tenho interesse" como saída | publicar `wa-webhook` e `wa-ai-sdr` |
+| 4 descadastro com IA pausada | Cada pedido grava nota própria `[Descadastro]` (com "contato já estava descadastrado"); também no caminho do SDR com lead já descadastrado | publicar `wa-webhook` e `wa-ai-sdr` |
+| 6 excluir campanha | Erro vinha oculto (PostgrestError não é `Error`). Exclusão agora é a RPC `excluir_campanha` (confere papel, cancela fila pendente, solta mensagens/conversas, apaga; leads e listas ficam) e mostra a mensagem real. Sem a RPC, cai na exclusão direta | aplicar `202612210002_excluir_campanha.sql` |
+| 11 falhas do provedor | Área sempre visível com título; vazia diz "Nenhuma falha nas últimas 48 horas"; leitura falha ≠ vazio | front (push) + `admin-acoes` |
+| 10 custo oculto | Prova em conta comum: `?visao=usuario` na URL da central faz o super admin ver como usuário comum (`visao:"usuario"` na resposta); `?visao=admin` desfaz | publicar `wa-conversations` |
+| 12 foto/áudio do atendente | NÃO FEITO: exige chamada real `/send/media` da Evolution GO com chip e número de teste autorizados |  |

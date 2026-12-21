@@ -717,10 +717,18 @@ export async function renomearCampanha(id: string, nome: string): Promise<void> 
   if (error) throw error;
 }
 
-/** Exclui a campanha (campanha_leads caem por cascade; propostas ficam desvinculadas). */
+/** Exclui a campanha pelo servidor (confere papel, cancela a fila pendente e solta o histórico;
+ * leads e listas ficam). O erro volta com o texto real do banco, nunca um objeto opaco. */
 export async function excluirCampanha(id: string): Promise<void> {
-  const { error } = await supabase.from("campanhas").delete().eq("id", id);
-  if (error) throw error;
+  const { error } = await supabase.rpc("excluir_campanha", { p_campanha: id });
+  if (!error) return;
+  // Servidor ainda sem a função (migration não aplicada): cai na exclusão direta de antes.
+  if (error.code === "PGRST202") {
+    const direto = await supabase.from("campanhas").delete().eq("id", id);
+    if (!direto.error) return;
+    throw new Error(direto.error.message || direto.error.code || "erro desconhecido do servidor");
+  }
+  throw new Error(error.message || error.code || "erro desconhecido do servidor");
 }
 
 export type EnviarLoteResult = {

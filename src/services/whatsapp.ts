@@ -985,6 +985,20 @@ export type WaConversaSnapshot = {
   } | null;
 };
 
+/** Prova do item "custo escondido": com `?visao=usuario` na URL (ou `flow_visao_usuario=1` no
+ * localStorage) o super admin vê a central como um usuário comum. `?visao=admin` desfaz. */
+function visaoUsuarioAtiva(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const param = new URLSearchParams(window.location.search).get("visao");
+    if (param === "usuario") window.localStorage.setItem("flow_visao_usuario", "1");
+    if (param === "admin") window.localStorage.removeItem("flow_visao_usuario");
+    return window.localStorage.getItem("flow_visao_usuario") === "1";
+  } catch {
+    return false;
+  }
+}
+
 async function invokeConversations(
   body: Record<string, unknown>,
   signal?: AbortSignal,
@@ -992,7 +1006,7 @@ async function invokeConversations(
   const context = await activeWhatsappOrganization();
   const data = await invokeWhatsappEdge<Record<string, unknown>>(
     "wa-conversations",
-    { ...body, org_id: context.orgId },
+    { ...body, org_id: context.orgId, ...(visaoUsuarioAtiva() ? { visao_usuario: true } : {}) },
     signal,
   );
   if (!data || typeof data !== "object")

@@ -12,7 +12,7 @@ import {
 const ler = (caminho: string) => readFileSync(caminho, "utf8");
 
 type Chamada = { tabela: string; op: string; dados?: unknown };
-function bancoFalso(erroInsert: { code: string } | null = null) {
+function bancoFalso(erroInsert: { code: string } | null = null, jaDescadastrado = false) {
   const chamadas: Chamada[] = [];
   const cadeia = (tabela: string, op: string, dados?: unknown) => {
     chamadas.push({ tabela, op, dados });
@@ -21,6 +21,8 @@ function bancoFalso(erroInsert: { code: string } | null = null) {
       then: (ok: (v: unknown) => unknown) => Promise.resolve(resultado).then(ok),
     };
     for (const m of ["eq", "is", "in", "like"]) proxy[m] = () => proxy;
+    proxy.maybeSingle = () =>
+      Promise.resolve({ data: { whatsapp_opt_out: jaDescadastrado }, error: null });
     return proxy;
   };
   return {
@@ -28,6 +30,7 @@ function bancoFalso(erroInsert: { code: string } | null = null) {
     from: (tabela: string) => ({
       update: (d: unknown) => cadeia(tabela, "update", d),
       insert: (d: unknown) => cadeia(tabela, "insert", d),
+      select: () => cadeia(tabela, "select"),
     }),
     rpc: (nome: string, d: unknown) => {
       chamadas.push({ tabela: nome, op: "rpc", dados: d });
@@ -46,12 +49,39 @@ test("descadastro por frase vale sem IA: lead sai, vai para perdido e a IA para"
       texto,
     });
     assert.equal(saiu, true, texto);
-    const lead = db.chamadas.find((c) => c.tabela === "leads");
+    const lead = db.chamadas.find((c) => c.tabela === "leads" && c.op === "update");
     assert.equal((lead?.dados as { whatsapp_opt_out: boolean }).whatsapp_opt_out, true);
     assert.ok(db.chamadas.some((c) => c.op === "rpc" && c.tabela === "wa_ai_move_lead_kanban"));
     const conversa = db.chamadas.find((c) => c.tabela === "wa_conversas");
     assert.equal((conversa?.dados as { ai_paused: boolean }).ai_paused, true);
     assert.ok(db.chamadas.some((c) => c.tabela === "wa_conversa_notas"));
+  }
+});
+
+test("descadastro repetido com IA pausada e contato já descadastrado gera nota própria", async () => {
+  const db = bancoFalso(null, true);
+  const saiu = await registrarPedidoDeSaida(db, {
+    orgId: "o",
+    conversaId: "c",
+    leadId: "l",
+    texto: "não quero mais receber",
+  });
+  assert.equal(saiu, true);
+  const nota = db.chamadas.find((c) => c.tabela === "wa_conversa_notas" && c.op === "insert");
+  assert.match((nota?.dados as { body: string }).body, /^\[Descadastro\].*já estava descadastrado/);
+});
+
+test('"não tenho interesse" é não qualificado, não descadastro: nada é gravado', async () => {
+  for (const texto of ["Não tenho interesse", "não tenho interesse, obrigado", "sem interesse"]) {
+    const db = bancoFalso();
+    const saiu = await registrarPedidoDeSaida(db, {
+      orgId: "o",
+      conversaId: "c",
+      leadId: "l",
+      texto,
+    });
+    assert.equal(saiu, false, texto);
+    assert.equal(db.chamadas.length, 0, texto);
   }
 });
 
@@ -170,4 +200,12 @@ test("o worker procura a conversa existente só no chip que envia (não a muda d
     worker,
     /\.from\("wa_conversas"\)\s*\.select\("id"\)\s*\.eq\("org_id", delivery\.org_id\)\s*\.eq\("instancia_id", escolha\.chipId\)/,
   );
+});
+
+test("pedido de proposta repetido não gera nova confirmação nem novo alerta", () => {
+  const fonte = ler("supabase/functions/wa-ai-sdr/index.ts");
+  const bloco = fonte.slice(fonte.indexOf("const jaAceitou"), fonte.indexOf("const decision: SdrResult"));
+  assert.match(bloco, /jaAceitou && !recusaDireta && pedidoDeProposta\(inboundText\)/);
+  assert.match(bloco, /proposta_repetida_sem_resposta/);
+  assert.doesNotMatch(bloco, /enviarTextoInstancia|avisarVendedor/);
 });

@@ -13,7 +13,7 @@ type Estado = {
   openai: Chave;
   anthropic: Chave;
   teste: { ok: boolean; motivo: string; modelos: string[] } | null;
-  falhas?: Array<{
+  falhas?: null | Array<{
     provedor: string;
     codigo: string | null;
     motivo: string | null;
@@ -221,31 +221,46 @@ export function SecaoAgenteWhatsapp() {
         </span>
       </label>
 
-      {estado.falhas && estado.falhas.length > 0 && (
-        <div
-          role="alert"
-          className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
-        >
-          <p className="font-semibold">
-            O provedor de IA falhou {estado.falhas.length}{" "}
-            {estado.falhas.length === 1 ? "vez" : "vezes"} nas últimas 48 horas.
-          </p>
-          <ul className="list-disc pl-5 text-xs">
-            {estado.falhas.map((f, i) => (
-              <li key={`${f.criado_em}-${i}`}>
-                {new Date(f.criado_em).toLocaleString("pt-BR")} ·{" "}
-                {NOMES[f.provedor as Provedor] ?? f.provedor}: {explicarFalha(f)}
-                {f.recuperado
-                  ? " (o atendimento seguiu pelo outro provedor)"
-                  : " (a conversa ficou para o vendedor)"}
-              </li>
-            ))}
-          </ul>
+      <section
+        aria-label="Falhas do provedor de IA nas últimas 48 horas"
+        className={`space-y-1 rounded-lg border p-3 text-sm ${
+          estado.falhas && estado.falhas.length > 0
+            ? "border-amber-500/40 bg-amber-500/10"
+            : "border-border"
+        }`}
+      >
+        <p className="font-semibold">Falhas do provedor de IA · últimas 48 horas</p>
+        {estado.falhas === undefined || estado.falhas === null ? (
           <p className="text-xs text-muted-foreground">
-            Se for saldo ou chave, recarregue/corrija acima e use &quot;Testar chave&quot;.
+            Registro indisponível: o servidor não conseguiu ler as falhas (função admin-acoes
+            desatualizada ou tabela wa_ia_falhas ausente).
           </p>
-        </div>
-      )}
+        ) : estado.falhas.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Nenhuma falha nas últimas 48 horas (sem saldo, chave inválida ou sobrecarga).
+          </p>
+        ) : (
+          <>
+            <p className="text-xs">
+              {estado.falhas.length} {estado.falhas.length === 1 ? "falha" : "falhas"}:
+            </p>
+            <ul className="list-disc pl-5 text-xs">
+              {estado.falhas.map((f, i) => (
+                <li key={`${f.criado_em}-${i}`}>
+                  {new Date(f.criado_em).toLocaleString("pt-BR")} ·{" "}
+                  {NOMES[f.provedor as Provedor] ?? f.provedor}: {explicarFalha(f)}
+                  {f.recuperado
+                    ? " (o atendimento seguiu pelo outro provedor)"
+                    : " (a conversa ficou para o vendedor)"}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              Se for saldo ou chave, recarregue/corrija acima e use &quot;Testar chave&quot;.
+            </p>
+          </>
+        )}
+      </section>
 
       {teste && (
         <p

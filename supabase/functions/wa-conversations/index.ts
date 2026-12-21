@@ -212,7 +212,9 @@ async function handleRequest(req: Request): Promise<Response> {
       if (!selectedConversation) return json({ error: "Conversa não encontrada." }, 404);
     }
     const { data: superAdmin } = await userClient.rpc("eh_super_admin");
-    const ehAdminInterno = superAdmin === true;
+    // `visao_usuario: true` deixa o super admin conferir a tela como um usuário comum (prova de
+    // que custo, modelo e tokens ficam ocultos). Só reduz o que é mostrado, nunca amplia.
+    const ehAdminInterno = superAdmin === true && body.visao_usuario !== true;
     const detail = selectedConversation ?? conversations?.[0] ?? null;
     const detailId = detail?.id ?? null;
     const [messagesResult, notesResult, eventsResult, tagsResult] = await Promise.all([
@@ -342,6 +344,7 @@ async function handleRequest(req: Request): Promise<Response> {
       chips_ativos: chipsAtivos,
       messages: [...(messagesResult.data ?? [])].reverse(),
       // Custo, modelo e tokens da IA são da plataforma: só o admin interno enxerga a nota.
+      visao: ehAdminInterno ? "admin" : "usuario",
       notes: (notesResult.data ?? []).filter(
         (nota: { body?: string | null }) =>
           ehAdminInterno || !String(nota.body ?? "").startsWith("[Custo IA]"),

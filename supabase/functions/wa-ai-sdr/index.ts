@@ -345,6 +345,14 @@ Deno.serve(
         .update({ ai_paused: true, updated_at: new Date().toISOString() })
         .eq("id", conversa.id)
         .eq("org_id", orgId);
+      if (inboundText && pedidoDeSaida(inboundText)) {
+        await admin.from("wa_conversa_notas").insert({
+          org_id: orgId,
+          conversa_id: conversa.id,
+          author_id: null,
+          body: `[Descadastro] Pediu de novo para não receber mais mensagens: "${sanitizeSnippet(inboundText, 100)}" (contato já estava descadastrado)`,
+        });
+      }
       return json({ ok: true, skipped: "lead_opted_out" }, 200, req);
     }
 
@@ -581,6 +589,17 @@ Deno.serve(
       .gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString())
       .limit(1);
     const jaAceitou = (aceites?.length ?? 0) > 0;
+    // Pediu proposta de novo depois de já confirmado e avisado: não confirma outra vez nem avisa
+    // de novo. O vendedor já tem o alerta e a conversa; fica só o registro.
+    if (jaAceitou && !recusaDireta && pedidoDeProposta(inboundText)) {
+      await admin.from("wa_conversa_notas").insert({
+        org_id: orgId,
+        conversa_id: conversa.id,
+        author_id: null,
+        body: `[Agente IA] Pedido de proposta repetido: "${sanitizeSnippet(inboundText, 100)}". Já confirmado e vendedor já avisado; sem nova confirmação nem novo alerta.`,
+      });
+      return json({ ok: true, action: "proposta_repetida_sem_resposta" }, 200, req);
+    }
     const decision: SdrResult = recusaDireta
       ? {
           reply: DESPEDIDA_RECUSA,
