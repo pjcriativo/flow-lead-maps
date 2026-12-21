@@ -1,25 +1,31 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
   Clock3,
+  Download,
+  KeyRound,
   Loader2,
   MessageCircle,
+  Pencil,
   Plus,
   Search,
+  ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserRound,
   Users,
 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import {
   adminAcao,
   type OperacaoUsuariosResumo,
@@ -27,10 +33,14 @@ import {
   type UsuarioPlataforma,
 } from "@/services/admin";
 import { validarEmailAutentico } from "@/lib/email-validation";
+import {
+  avaliarElegibilidadeExclusao,
+  particionarLoteExclusao,
+  resumirRespostaExclusao,
+  type RespostaExclusaoApi,
+} from "@/lib/admin-user-deletion";
 import { AdminUserCredentials } from "./AdminUserCredentials";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -44,11 +54,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "todos" | "liberados" | "pendentes" | "com_custo";
-const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
+const PAGE_SIZE = 12;
 
 const SERVICE_LABELS: Record<string, string> = {
   apify_maps: "Apify · Maps",
@@ -77,10 +86,12 @@ function compact(value: number | null | undefined): string {
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Sem atividade rastreada";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
     timeStyle: "short",
-  }).format(new Date(value));
+  }).format(d);
 }
 
 function serviceLabel(service: string): string {
@@ -96,455 +107,74 @@ function usagePercent(used: number, limit: number | null | undefined): number {
   return Math.min(100, (used / limit) * 100);
 }
 
-function KpiCard({
+function csvEscape(value: string | number): string {
+  const text = String(value ?? "");
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+function StatusPill({ user }: { user: UsuarioPlataforma }) {
+  if (user.is_super_admin) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#F97316]/40 bg-[#F97316]/15 px-2 py-0.5 text-[10px] font-bold text-[#F97316]">
+        <ShieldCheck className="h-3 w-3" />
+        Super admin
+      </span>
+    );
+  }
+  if (user.acesso_liberado) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+        <CheckCircle2 className="h-3 w-3" />
+        Liberado
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+      <Clock3 className="h-3 w-3" />
+      Pendente
+    </span>
+  );
+}
+
+function KpiCompactCard({
   icon: Icon,
   label,
   value,
   detail,
-  alert = false,
+  accent = "orange",
 }: {
   icon: typeof Activity;
   label: string;
   value: string;
   detail: string;
-  alert?: boolean;
+  accent?: "orange" | "amber" | "purple" | "emerald";
 }) {
+  const accentMap = {
+    orange: "border-[#F97316]/25 bg-[#F97316]/10 text-[#F97316]",
+    amber: "border-amber-500/25 bg-amber-500/10 text-amber-300",
+    purple: "border-purple-500/25 bg-purple-500/10 text-purple-300",
+    emerald: "border-emerald-500/25 bg-emerald-500/10 text-emerald-400",
+  } as const;
+
   return (
-    <Card className={cn("shadow-sm", alert && "border-destructive/40")}>
-      <CardContent className="flex items-start justify-between p-5">
-        <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {label}
-          </p>
-          <p
-            className={cn(
-              "mt-2 text-2xl font-semibold tracking-tight",
-              alert && "text-destructive",
-            )}
-          >
-            {value}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-        </div>
-        <div
-          className={cn(
-            "rounded-lg bg-primary/10 p-2.5 text-primary",
-            alert && "bg-destructive/10 text-destructive",
-          )}
-        >
-          <Icon className="h-5 w-5" />
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function StatusBadge({ user }: { user: UsuarioPlataforma }) {
-  if (user.is_super_admin)
-    return (
-      <Badge variant="secondary">
-        <ShieldCheck className="mr-1 h-3 w-3" />
-        Super admin
-      </Badge>
-    );
-  if (user.acesso_liberado)
-    return (
-      <Badge>
-        <CheckCircle2 className="mr-1 h-3 w-3" />
-        Liberado
-      </Badge>
-    );
-  return (
-    <Badge variant="outline">
-      <Clock3 className="mr-1 h-3 w-3" />
-      Pendente
-    </Badge>
-  );
-}
-
-function UsageCell({ user, plan }: { user: UsuarioPlataforma; plan?: Plano }) {
-  const leadLimit = user.leads_override ?? plan?.limite_leads;
-  const siteLimit = user.sites_override ?? plan?.limite_sites;
-  return (
-    <div className="min-w-44 space-y-2">
-      <div>
-        <div className="mb-1 flex justify-between text-[11px] text-muted-foreground">
-          <span>Leads</span>
-          <span>
-            {compact(user.operacao.consumo_mes.leads)} / {compact(leadLimit)}
-          </span>
-        </div>
-        <Progress
-          value={usagePercent(user.operacao.consumo_mes.leads, leadLimit)}
-          className="h-1.5"
-        />
-      </div>
-      <div className="flex gap-3 text-[11px] text-muted-foreground">
-        <span>
-          {user.operacao.consumo_mes.sites}/{compact(siteLimit)} sites
-        </span>
-        <span>
-          {user.operacao.consumo_mes.campanhas}/{compact(plan?.limite_campanhas)} campanhas
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function PlanDetails({ user, plan }: { user: UsuarioPlataforma; plan?: Plano }) {
-  const limits = [
-    ["Leads", user.leads_override ?? plan?.limite_leads],
-    ["Sites IA", user.sites_override ?? plan?.limite_sites],
-    ["Campanhas", plan?.limite_campanhas],
-    ["Mensagens", plan?.limite_mensagens],
-    ["WhatsApp", plan?.limite_whatsapp],
-    ["Templates", plan?.limite_templates],
-  ] as const;
-  const features = [
-    ["Instagram", plan?.has_instagram_search],
-    ["LinkedIn", plan?.has_linkedin_search],
-    ["WhatsApp", plan?.has_whatsapp],
-    ["Propostas", plan?.has_propostas],
-    ["Contratos", plan?.has_contratos],
-    ["Financeiro", plan?.has_financeiro],
-    ["Redesign", plan?.has_redesign],
-    ["Publicação", plan?.has_publicar],
-  ] as const;
-  return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {limits.map(([label, value]) => (
-          <div key={label} className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-[11px] text-muted-foreground">{label}</p>
-            <p className="mt-1 text-sm font-semibold">{compact(value)}</p>
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {features.map(([label, enabled]) => (
-          <Badge
-            key={label}
-            variant={enabled ? "default" : "outline"}
-            className={cn(!enabled && "text-muted-foreground")}
-          >
-            {label}: {enabled ? "incluído" : "não incluído"}
-          </Badge>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function UserDetailsDialog({
-  user,
-  plan,
-  open,
-  onOpenChange,
-}: {
-  user: UsuarioPlataforma | null;
-  plan?: Plano;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  if (!user) return null;
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <UserRound className="h-5 w-5 text-primary" />
-            {user.full_name || user.email}
-          </DialogTitle>
-          <DialogDescription>
-            {user.email} · {user.org_nome || "Sem organização"} · cadastrado em{" "}
-            {formatDate(user.created_at)}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="grid gap-4 sm:grid-cols-4">
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Custo hoje</p>
-            <p className="mt-1 font-semibold">{usd(user.operacao.custo_hoje_usd)}</p>
-          </div>
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Custo no mês</p>
-            <p className="mt-1 font-semibold">{usd(user.operacao.custo_mes_usd)}</p>
-          </div>
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Requisições</p>
-            <p className="mt-1 font-semibold">
-              {user.operacao.requisicoes_mes.toLocaleString("pt-BR")}
-            </p>
-          </div>
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">WhatsApp</p>
-            <p className="mt-1 font-semibold">
-              {user.operacao.whatsapp.conectados}/{user.operacao.whatsapp.total} conectados
-            </p>
-          </div>
-        </div>
-
-        <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
-          <Card className="shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Custo de API · últimos 14 dias</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {user.operacao.serie_14d.some((item) => item.custo_usd > 0) ? (
-                <ChartContainer
-                  config={{ custo: { label: "Custo", color: "var(--primary)" } }}
-                  className="h-52 w-full"
-                >
-                  <LineChart data={user.operacao.serie_14d} margin={{ left: 4, right: 12 }}>
-                    <CartesianGrid vertical={false} />
-                    <XAxis
-                      dataKey="data"
-                      tickFormatter={(value) => String(value).slice(5)}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis
-                      tickFormatter={(value) => `$${Number(value).toFixed(2)}`}
-                      width={48}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <ChartTooltip
-                      content={<ChartTooltipContent formatter={(value) => usd(Number(value))} />}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="custo_usd"
-                      name="custo"
-                      stroke="var(--color-custo)"
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                  </LineChart>
-                </ChartContainer>
-              ) : (
-                <p className="flex h-52 items-center justify-center text-sm text-muted-foreground">
-                  Sem custo registrado no período.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-          <Card className="shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Serviços consumidos</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {user.operacao.servicos.length ? (
-                user.operacao.servicos.map((service) => (
-                  <div
-                    key={service.service}
-                    className="flex items-center justify-between gap-3 border-b pb-2 last:border-0"
-                  >
-                    <div>
-                      <p className="text-sm font-medium capitalize">
-                        {serviceLabel(service.service)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {service.requests_count} requisições · {service.quantity} itens
-                      </p>
-                    </div>
-                    <p className="text-sm font-semibold">{usd(service.cost_usd)}</p>
-                  </div>
-                ))
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Nenhum consumo de API atribuído neste mês.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        <AdminUserCredentials
-          key={user.id}
-          userId={user.id}
-          email={user.email}
-          protegida={user.is_super_admin}
-        />
-
-        <Card className="shadow-none">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">
-              Plano {user.plano_nome || user.plan || "não definido"}
-            </CardTitle>
-            <CardDescription>
-              {plan
-                ? `${plan.periodo} · R$ ${plan.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
-                : "Catálogo não vinculado à organização"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PlanDetails user={user} plan={plan} />
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-none">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Números WhatsApp</CardTitle>
-            <CardDescription>Instâncias vinculadas diretamente a esta conta.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-2 sm:grid-cols-2">
-            {user.operacao.whatsapp.numeros.length ? (
-              user.operacao.whatsapp.numeros.map((number) => (
-                <div
-                  key={number.id}
-                  className="flex items-center justify-between rounded-lg border p-3"
-                >
-                  <div>
-                    <p className="text-sm font-medium">{number.nome}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {number.numero || "Número ainda não pareado"}
-                    </p>
-                  </div>
-                  <Badge variant={number.status === "conectado" ? "default" : "outline"}>
-                    {number.status}
-                  </Badge>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">Nenhuma instância vinculada.</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <p className="text-xs text-muted-foreground">
-          Última atividade rastreada: {formatDate(user.operacao.ultima_atividade?.em)}
-          {user.operacao.ultima_atividade
-            ? ` · ${serviceLabel(user.operacao.ultima_atividade.servico)} · ${user.operacao.ultima_atividade.acao}`
-            : ""}
-          . Esta visão mostra recursos instrumentados; cliques sem telemetria não são inventados.
+    <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#20242E] bg-[#12141A] p-4 shadow-lg">
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          {label}
         </p>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function UserAnalyticsPanel({
-  resumo,
-  topConsumers,
-  onOpenUser,
-}: {
-  resumo?: OperacaoUsuariosResumo;
-  topConsumers: UsuarioPlataforma[];
-  onOpenUser: (user: UsuarioPlataforma) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <Card>
-        <CollapsibleTrigger asChild>
-          <button
-            type="button"
-            className={cn(
-              "flex w-full items-center justify-between gap-4 p-5 text-left",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-3">
-              <span className="rounded-lg bg-primary/10 p-2 text-primary">
-                <BarChart3 className="size-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block font-semibold">Análise de consumo</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  Tendência dos últimos 14 dias e maiores consumidores do mês
-                </span>
-              </span>
-            </span>
-            <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
-              {open ? "Ocultar" : "Ver análise"}
-              <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
-            </span>
-          </button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <CardContent className="grid gap-4 border-t pt-5 xl:grid-cols-[1.6fr_1fr]">
-            <div className="rounded-xl border border-border p-4">
-              <h3 className="text-sm font-semibold">Custo diário atribuído</h3>
-              <p className="text-xs text-muted-foreground">
-                Últimos 14 dias, apenas registros locais do livro-caixa.
-              </p>
-              <ChartContainer
-                config={{ custo: { label: "Custo API", color: "var(--primary)" } }}
-                className="mt-3 h-56 w-full"
-              >
-                <AreaChart data={resumo?.serie_14d ?? []} margin={{ left: 4, right: 12 }}>
-                  <defs>
-                    <linearGradient id="admin-user-cost" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--color-custo)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="var(--color-custo)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} />
-                  <XAxis
-                    dataKey="data"
-                    tickFormatter={(value) => String(value).slice(5)}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    tickFormatter={(value) => `$${Number(value).toFixed(2)}`}
-                    width={48}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <ChartTooltip
-                    content={<ChartTooltipContent formatter={(value) => usd(Number(value))} />}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="custo_usd"
-                    name="custo"
-                    stroke="var(--color-custo)"
-                    fill="url(#admin-user-cost)"
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ChartContainer>
-            </div>
-            <div className="rounded-xl border border-border p-4">
-              <h3 className="text-sm font-semibold">Maiores consumidores do mês</h3>
-              <p className="text-xs text-muted-foreground">
-                Clique em uma conta para ver os detalhes.
-              </p>
-              <div className="mt-3 space-y-1">
-                {topConsumers.map((user, index) => (
-                  <button
-                    key={user.id}
-                    type="button"
-                    onClick={() => onOpenUser(user)}
-                    className={cn(
-                      "flex w-full items-center gap-3 rounded-lg p-2.5 text-left",
-                      "hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    )}
-                  >
-                    <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold">
-                      {index + 1}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">
-                        {user.full_name || user.email}
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {user.operacao.requisicoes_mes} requisições
-                      </span>
-                    </span>
-                    <span className="text-sm font-semibold">
-                      {usd(user.operacao.custo_mes_usd)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </CollapsibleContent>
-      </Card>
-    </Collapsible>
+        <p className="mt-1.5 text-2xl font-bold tracking-tight text-white tabular-nums">{value}</p>
+        <p className="mt-0.5 truncate text-[11px] text-slate-400">{detail}</p>
+      </div>
+      <span
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border",
+          accentMap[accent],
+        )}
+      >
+        <Icon className="h-5 w-5" />
+      </span>
+    </div>
   );
 }
 
@@ -559,24 +189,64 @@ export function AdminUserOperations({
   resumo?: OperacaoUsuariosResumo;
   onMudou: () => void;
 }) {
+  const [actorId, setActorId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("todos");
-  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZE_OPTIONS)[number]>(10);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("todos");
+  const [planFilter, setPlanFilter] = useState<string>("todos");
   const [currentPage, setCurrentPage] = useState(1);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [detailUser, setDetailUser] = useState<UsuarioPlataforma | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTargets, setDeleteTargets] = useState<UsuarioPlataforma[]>([]);
-  const [deleteConfirm, setDeleteConfirm] = useState("");
-  const [deleteWithData, setDeleteWithData] = useState(false);
+
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(
+    () => usuarios[0]?.id ?? null,
+  );
+  const [mobileShowProfile, setMobileShowProfile] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+
+  // Seleção em lote
+  const [batchSelected, setBatchSelected] = useState<Set<string>>(new Set());
+
+  // Modais
   const [addOpen, setAddOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [accessUser, setAccessUser] = useState<UsuarioPlataforma | null>(null);
   const [accessPlanId, setAccessPlanId] = useState("");
+  const [editPlanUser, setEditPlanUser] = useState<UsuarioPlataforma | null>(null);
+  const [editPlanId, setEditPlanId] = useState("");
+  const [editLeadsOverride, setEditLeadsOverride] = useState("");
+  const [editSitesOverride, setEditSitesOverride] = useState("");
+  const [editSitesBonus, setEditSitesBonus] = useState("");
+
+  // Modal de exclusão
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<UsuarioPlataforma[]>([]);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleteWithData, setDeleteWithData] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [rowBusy, setRowBusy] = useState<string | null>(null);
 
+  useEffect(() => {
+    let ativo = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (ativo) setActorId(data.user?.id ?? null);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
   const activePlans = useMemo(() => planos.filter((plan) => plan.ativo), [planos]);
+
+  const planOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const p of planos) names.add(p.nome);
+    for (const u of usuarios) {
+      const n = u.plano_nome || u.plan;
+      if (n) names.add(n);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [planos, usuarios]);
+
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("pt-BR");
     return usuarios.filter((user) => {
@@ -585,52 +255,110 @@ export function AdminUserOperations({
         !`${user.full_name ?? ""} ${user.email} ${user.org_nome ?? ""}`
           .toLocaleLowerCase("pt-BR")
           .includes(query)
-      )
+      ) {
         return false;
-      if (filter === "liberados") return user.acesso_liberado && !user.is_super_admin;
-      if (filter === "pendentes") return !user.acesso_liberado && !user.is_super_admin;
-      if (filter === "com_custo") return user.operacao.custo_mes_usd > 0;
+      }
+      if (statusFilter === "liberados" && (!user.acesso_liberado || user.is_super_admin)) {
+        return false;
+      }
+      if (statusFilter === "pendentes" && (user.acesso_liberado || user.is_super_admin)) {
+        return false;
+      }
+      if (statusFilter === "com_custo" && user.operacao.custo_mes_usd <= 0) {
+        return false;
+      }
+      if (planFilter !== "todos") {
+        const userPlanName = user.plano_nome || user.plan || "Sem plano";
+        if (userPlanName !== planFilter) return false;
+      }
       return true;
     });
-  }, [filter, search, usuarios]);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const page = Math.min(currentPage, totalPages);
-  const pageStart = (page - 1) * pageSize;
-  const paginatedUsers = filtered.slice(pageStart, pageStart + pageSize);
-  const selectable = paginatedUsers.filter((user) => !user.acesso_liberado && !user.is_super_admin);
-  const selectedUsers = usuarios.filter((user) => selected.has(user.id));
-  const allSelected = selectable.length > 0 && selectable.every((user) => selected.has(user.id));
-  const topConsumers = [...usuarios]
-    .sort((a, b) => b.operacao.custo_mes_usd - a.operacao.custo_mes_usd)
-    .slice(0, 5);
-  const visibleStart = filtered.length ? pageStart + 1 : 0;
-  const visibleEnd = Math.min(pageStart + paginatedUsers.length, filtered.length);
+  }, [planFilter, search, statusFilter, usuarios]);
 
-  const toggle = (id: string, checked: boolean) =>
-    setSelected((current) => {
-      const next = new Set(current);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const page = Math.min(currentPage, totalPages);
+  const pageStart = (page - 1) * PAGE_SIZE;
+  const paginatedUsers = filtered.slice(pageStart, pageStart + PAGE_SIZE);
+
+  // Mantém um usuário válido selecionado no painel direito
+  const selectedUser = useMemo(() => {
+    if (selectedUserId) {
+      const found = usuarios.find((u) => u.id === selectedUserId);
+      if (found) return found;
+    }
+    return filtered[0] ?? usuarios[0] ?? null;
+  }, [filtered, selectedUserId, usuarios]);
+
+  const selectedPlan = selectedUser ? userPlan(selectedUser, planos) : undefined;
+  const selectedEligibility = selectedUser
+    ? avaliarElegibilidadeExclusao(selectedUser, actorId)
+    : null;
+
+  // Seleção em lote
+  const selectableInPage = paginatedUsers.filter(
+    (u) => avaliarElegibilidadeExclusao(u, actorId).elegivel,
+  );
+  const batchSelectedUsers = usuarios.filter((u) => batchSelected.has(u.id));
+  const allPageSelected =
+    selectableInPage.length > 0 && selectableInPage.every((u) => batchSelected.has(u.id));
+
+  const batchSummary = useMemo(
+    () => particionarLoteExclusao(deleteTargets, actorId),
+    [actorId, deleteTargets],
+  );
+
+  // KPIs superiores
+  const liberatedCount = usuarios.filter((u) => u.acesso_liberado && !u.is_super_admin).length;
+  const pendingCount = usuarios.filter((u) => !u.acesso_liberado && !u.is_super_admin).length;
+  const totalTodayCost =
+    resumo?.custo_hoje_usd ??
+    usuarios.reduce((total, u) => total + u.operacao.custo_hoje_usd, 0);
+  const totalMonthCost =
+    resumo?.custo_mes_usd ?? usuarios.reduce((total, u) => total + u.operacao.custo_mes_usd, 0);
+  const connectedWa =
+    resumo?.whatsapp_conectados ??
+    usuarios.reduce((total, u) => total + u.operacao.whatsapp.conectados, 0);
+  const totalWa =
+    resumo?.whatsapp_total ?? usuarios.reduce((total, u) => total + u.operacao.whatsapp.total, 0);
+
+  const topConsumers = useMemo(
+    () => [...usuarios].sort((a, b) => b.operacao.custo_mes_usd - a.operacao.custo_mes_usd).slice(0, 5),
+    [usuarios],
+  );
+
+  const toggleBatch = (id: string, checked: boolean) => {
+    setBatchSelected((curr) => {
+      const next = new Set(curr);
       if (checked) next.add(id);
       else next.delete(id);
       return next;
     });
-  const toggleAll = (checked: boolean) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      for (const user of selectable) {
-        if (checked) next.add(user.id);
-        else next.delete(user.id);
+  };
+
+  const toggleAllPage = (checked: boolean) => {
+    setBatchSelected((curr) => {
+      const next = new Set(curr);
+      for (const u of selectableInPage) {
+        if (checked) next.add(u.id);
+        else next.delete(u.id);
       }
       return next;
     });
+  };
 
   const addUser = async () => {
     const validation = validarEmailAutentico(newEmail);
-    if (!validation.valido) return toast.error(validation.motivo ?? "Informe um e-mail válido.");
+    if (!validation.valido) {
+      toast.error(validation.motivo ?? "Informe um e-mail válido.");
+      return;
+    }
     setBusy(true);
     try {
       const result = await adminAcao("user_add", { email: newEmail.trim() });
-      if (!result.ok)
-        return toast.error(result.detalhe ?? result.reason ?? "Não foi possível criar a conta.");
+      if (!result.ok) {
+        toast.error(result.detalhe ?? result.reason ?? "Não foi possível criar a conta.");
+        return;
+      }
       toast.success("Conta criada e liberada.");
       setAddOpen(false);
       setNewEmail("");
@@ -650,8 +378,10 @@ export function AdminUserOperations({
         liberado: enabled,
         ...(planId ? { plano_id: planId } : {}),
       });
-      if (!result.ok)
-        return toast.error(result.detalhe ?? result.reason ?? "Não foi possível alterar o acesso.");
+      if (!result.ok) {
+        toast.error(result.detalhe ?? result.reason ?? "Não foi possível alterar o acesso.");
+        return;
+      }
       toast.success(enabled ? "Acesso liberado." : "Acesso bloqueado.");
       setAccessUser(null);
       onMudou();
@@ -662,411 +392,1008 @@ export function AdminUserOperations({
     }
   };
 
-  const openBulkDelete = () => {
-    setDeleteTargets(selectedUsers);
-    setDeleteConfirm("");
-    setDeleteOpen(true);
+  const openEditPlan = (user: UsuarioPlataforma) => {
+    setEditPlanUser(user);
+    setEditPlanId(user.plano_id ?? activePlans[0]?.id ?? "");
+    setEditLeadsOverride(user.leads_override != null ? String(user.leads_override) : "");
+    setEditSitesOverride(user.sites_override != null ? String(user.sites_override) : "");
+    setEditSitesBonus(String(user.sites_bonus ?? 0));
   };
 
-  const deleteSingleUser = (user: UsuarioPlataforma) => {
-    setDeleteTargets([user]);
-    setDeleteConfirm("");
-    setDeleteOpen(true);
-  };
-
-  const deleteUsers = async () => {
-    if (!deleteTargets.length) return;
+  const saveEditPlan = async () => {
+    if (!editPlanUser) return;
     setBusy(true);
     try {
-      if (deleteWithData && deleteTargets.length === 1) {
-        const alvo = deleteTargets[0];
-        const forced = await adminAcao("user_delete_forced", {
-          user_id: alvo.id,
-          confirmar_email: deleteConfirm,
+      if (editPlanId && editPlanId !== editPlanUser.plano_id) {
+        const r = await adminAcao("user_plan_set", {
+          user_id: editPlanUser.id,
+          plano_id: editPlanId,
         });
-        if (!forced.ok) {
-          const motivos: Record<string, string> = {
-            chip_whatsapp_ativo:
-              "Há um chip WhatsApp conectado/aguardando. Desconecte e exclua o chip antes.",
-            conta_com_acesso: "A conta está com acesso liberado. Bloqueie antes de excluir.",
-            conta_protegida: "Conta protegida (super admin).",
-            confirmacao_invalida: "O e-mail digitado não confere.",
-          };
-          toast.error(
-            motivos[String(forced.reason)] ??
-              forced.detalhe ??
-              "Não foi possível excluir a conta; nada foi apagado.",
-          );
+        if (!r.ok) {
+          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar o plano.");
           return;
         }
-        toast.success(`Conta ${alvo.email} excluída definitivamente.`);
-        setSelected((current) => new Set([...current].filter((id) => id !== alvo.id)));
-        setDeleteOpen(false);
-        setDeleteTargets([]);
-        setDeleteConfirm("");
-        setDeleteWithData(false);
-        onMudou();
-        return;
       }
-      const result =
-        deleteTargets.length === 1
-          ? await adminAcao("user_delete", { user_id: deleteTargets[0].id })
-          : await adminAcao("users_delete_bulk", {
-              user_ids: deleteTargets.map((user) => user.id),
-            });
-      const deleted = Number(result.deleted ?? 0);
-      const blocked = Number(result.blocked ?? 0);
-      const failed = Number(result.failed ?? 0);
-      if (deleted)
-        toast.success(
-          `${deleted} conta${deleted === 1 ? "" : "s"} excluída${deleted === 1 ? "" : "s"}.`,
-        );
-      if (blocked)
-        toast.warning(
-          `${blocked} conta${blocked === 1 ? " está" : "s estão"} protegida${blocked === 1 ? "" : "s"}. Bloqueie o acesso e preserve o histórico quando houver dados.`,
-        );
-      if (failed) toast.error(`${failed} exclusão${failed === 1 ? " falhou" : "ões falharam"}.`);
-      const targetIds = new Set(deleteTargets.map((user) => user.id));
-      setSelected((current) => new Set([...current].filter((id) => !targetIds.has(id))));
-      setDeleteOpen(false);
-      setDeleteTargets([]);
-      setDeleteConfirm("");
+      const leadsVal = editLeadsOverride.trim() === "" ? null : Number(editLeadsOverride);
+      if (leadsVal !== editPlanUser.leads_override) {
+        const r = await adminAcao("user_leads_override", {
+          user_id: editPlanUser.id,
+          limite: leadsVal,
+        });
+        if (!r.ok) {
+          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar limite de leads.");
+          return;
+        }
+      }
+      const sitesVal = editSitesOverride.trim() === "" ? null : Number(editSitesOverride);
+      if (sitesVal !== editPlanUser.sites_override) {
+        const r = await adminAcao("user_sites_override", {
+          user_id: editPlanUser.id,
+          limite: sitesVal,
+        });
+        if (!r.ok) {
+          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar limite de sites.");
+          return;
+        }
+      }
+      const bonusVal = Number(editSitesBonus || 0);
+      if (Number.isFinite(bonusVal) && bonusVal !== (editPlanUser.sites_bonus ?? 0)) {
+        const r = await adminAcao("user_sites_bonus", {
+          user_id: editPlanUser.id,
+          bonus: bonusVal,
+        });
+        if (!r.ok) {
+          toast.error(r.detalhe ?? r.reason ?? "Falha ao atualizar bônus de sites.");
+          return;
+        }
+      }
+      toast.success("Plano e cotas atualizados.");
+      setEditPlanUser(null);
       onMudou();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Erro na exclusão em lote.");
+      toast.error(error instanceof Error ? error.message : "Erro ao salvar alterações.");
     } finally {
       setBusy(false);
     }
   };
 
+  const openSingleDelete = (user: UsuarioPlataforma) => {
+    setDeleteTargets([user]);
+    setDeleteConfirm("");
+    setDeleteWithData(false);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const openBatchDelete = () => {
+    if (!batchSelectedUsers.length) return;
+    setDeleteTargets(batchSelectedUsers);
+    setDeleteConfirm("");
+    setDeleteWithData(false);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const executeDelete = async () => {
+    const elegiveis = batchSummary.elegiveis;
+    if (!elegiveis.length) {
+      setDeleteError("Nenhuma conta selecionada está elegível para exclusão.");
+      return;
+    }
+
+    setBusy(true);
+    setDeleteError(null);
+    try {
+      let rawResult: RespostaExclusaoApi;
+
+      if (elegiveis.length === 1 && deleteWithData) {
+        const alvo = elegiveis[0];
+        rawResult = await adminAcao("user_delete_forced", {
+          user_id: alvo.id,
+          confirmar_email: alvo.email,
+        });
+      } else if (elegiveis.length === 1) {
+        rawResult = await adminAcao("user_delete", {
+          user_id: elegiveis[0].id,
+          allow_with_data: false,
+        });
+      } else {
+        rawResult = await adminAcao("users_delete_bulk", {
+          user_ids: elegiveis.map((u) => u.id),
+          allow_with_data: false,
+        });
+      }
+
+      const summary = resumirRespostaExclusao(rawResult);
+
+      for (const msg of summary.mensagensSucesso) toast.success(msg);
+      for (const msg of summary.mensagensAviso) toast.warning(msg);
+      for (const msg of summary.mensagensErro) toast.error(msg);
+
+      if (summary.deleted > 0) {
+        const removedSet = new Set(
+          summary.deletedIds.length
+            ? summary.deletedIds
+            : elegiveis.map((u) => u.id),
+        );
+        setBatchSelected((curr) => new Set([...curr].filter((id) => !removedSet.has(id))));
+        if (selectedUser && removedSet.has(selectedUser.id)) {
+          const nextUser = usuarios.find((u) => !removedSet.has(u.id)) ?? null;
+          setSelectedUserId(nextUser?.id ?? null);
+          setMobileShowProfile(false);
+        }
+        setDeleteOpen(false);
+        setDeleteTargets([]);
+        setDeleteConfirm("");
+        setDeleteWithData(false);
+        onMudou();
+      } else {
+        // Mantém o modal aberto com o motivo exato para que o administrador possa agir ou corrigir
+        const firstReason =
+          summary.mensagensErro[0] ??
+          summary.mensagensAviso[0] ??
+          "Nenhuma conta pôde ser excluída.";
+        setDeleteError(firstReason);
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Erro ao processar a exclusão.";
+      setDeleteError(msg);
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportCsv = () => {
+    const header = [
+      "Nome",
+      "Email",
+      "Organizacao",
+      "Plano",
+      "Status",
+      "Leads_Mes",
+      "Sites_Mes",
+      "Campanhas_Mes",
+      "Custo_Hoje_USD",
+      "Custo_Mes_USD",
+      "WhatsApp_Conectados",
+      "WhatsApp_Total",
+      "Ultima_Atividade",
+    ];
+    const rows = filtered.map((user) => [
+      user.full_name ?? "",
+      user.email,
+      user.org_nome ?? "",
+      user.plano_nome || user.plan || "Sem plano",
+      user.is_super_admin ? "Super admin" : user.acesso_liberado ? "Liberado" : "Pendente",
+      user.operacao.consumo_mes.leads,
+      user.operacao.consumo_mes.sites,
+      user.operacao.consumo_mes.campanhas,
+      user.operacao.custo_hoje_usd.toFixed(4),
+      user.operacao.custo_mes_usd.toFixed(4),
+      user.operacao.whatsapp.conectados,
+      user.operacao.whatsapp.total,
+      user.operacao.ultima_atividade?.em ?? "",
+    ]);
+    const csv = [header, ...rows].map((row) => row.map(csvEscape).join(",")).join("\n");
+    const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `usuarios-flow-business-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const singleDeleteTarget = deleteTargets.length === 1 ? deleteTargets[0] : null;
+  const singleDeleteCheck = singleDeleteTarget
+    ? avaliarElegibilidadeExclusao(singleDeleteTarget, actorId)
+    : null;
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-primary">
-            <Activity className="h-4 w-4" />
-            Operação da plataforma
+      {/* Cabeçalho com glow laranja discreto */}
+      <div className="relative overflow-hidden rounded-2xl border border-[#20242E] bg-[#12141A] p-6 shadow-xl">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -top-16 h-48 w-96 rounded-full bg-[#F97316]/15 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#F97316]/35 bg-[#F97316]/15 text-[#F97316]">
+              <Users className="h-6 w-6" />
+            </span>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F97316]">
+                Operação da plataforma
+              </p>
+              <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                Todos os usuários
+              </h1>
+              <p className="mt-1 text-xs text-slate-400 sm:text-sm">
+                Diretório de contas, planos, consumo real de APIs e conexões WhatsApp.
+              </p>
+            </div>
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Usuários, custos e uso de recursos
-          </h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Acompanhe plano, consumo real de APIs, cotas mensais e conexões WhatsApp por conta.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAnalytics((v) => !v)}
+              className={cn(
+                "inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors",
+                showAnalytics
+                  ? "border-[#F97316] bg-[#F97316]/15 text-white"
+                  : "border-[#232732] bg-[#161820] text-slate-200 hover:border-[#F97316]/40 hover:text-white",
+              )}
+            >
+              <BarChart3 className="h-4 w-4 text-[#F97316]" />
+              {showAnalytics ? "Ocultar análise" : "Ver análise"}
+            </button>
+            <button
+              type="button"
+              onClick={exportCsv}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#232732] bg-[#161820] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-[#F97316]/40 hover:text-white"
+            >
+              <Download className="h-4 w-4 text-slate-400" />
+              Exportar
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#F97316] px-4 text-xs font-bold text-black shadow-lg shadow-[#F97316]/20 transition-colors hover:bg-[#FB923C]"
+            >
+              <Plus className="h-4 w-4" />
+              Adicionar usuário
+            </button>
+          </div>
         </div>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Adicionar usuário
-        </Button>
       </div>
 
+      {/* 4 Indicadores Superiores Compactos (1 linha) */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          icon={CircleDollarSign}
-          label="Custo hoje"
-          value={usd(resumo?.custo_hoje_usd ?? 0)}
-          detail={`${resumo?.usuarios_com_custo_hoje ?? 0} usuários consumiram API`}
-          alert={(resumo?.custo_hoje_usd ?? 0) >= 2}
-        />
-        <KpiCard
-          icon={BarChart3}
-          label="Custo no mês"
-          value={usd(resumo?.custo_mes_usd ?? 0)}
-          detail={`${usd(resumo?.custo_nao_atribuido_usd ?? 0)} ainda sem usuário`}
-        />
-        <KpiCard
-          icon={MessageCircle}
-          label="WhatsApp conectado"
-          value={`${resumo?.whatsapp_conectados ?? 0} / ${resumo?.whatsapp_total ?? 0}`}
-          detail="números pareados / instâncias"
-        />
-        <KpiCard
+        <KpiCompactCard
           icon={Users}
-          label="Base cadastrada"
-          value={usuarios.length.toLocaleString("pt-BR")}
-          detail={`${usuarios.filter((user) => !user.acesso_liberado && !user.is_super_admin).length} contas pendentes`}
+          label="Usuários cadastrados"
+          value={String(usuarios.length)}
+          detail={`${liberatedCount} liberados · ${usuarios.filter((u) => u.is_super_admin).length} admin(s)`}
+          accent="orange"
+        />
+        <KpiCompactCard
+          icon={Clock3}
+          label="Contas pendentes"
+          value={String(pendingCount)}
+          detail={pendingCount > 0 ? "Aguardando liberação de acesso" : "Nenhuma conta pendente"}
+          accent="amber"
+        />
+        <KpiCompactCard
+          icon={CircleDollarSign}
+          label="Custo de APIs no mês"
+          value={usd(totalMonthCost)}
+          detail={`${usd(totalTodayCost)} hoje`}
+          accent="purple"
+        />
+        <KpiCompactCard
+          icon={MessageCircle}
+          label="Conexões WhatsApp ativas"
+          value={`${connectedWa} / ${totalWa}`}
+          detail={totalWa > 0 ? `${Math.round((connectedWa / totalWa) * 100)}% conectadas` : "Nenhuma instância"}
+          accent="emerald"
         />
       </div>
 
-      <UserAnalyticsPanel resumo={resumo} topConsumers={topConsumers} onOpenUser={setDetailUser} />
-
-      <Card>
-        <CardHeader className="gap-4 border-b pb-4 lg:flex-row lg:items-center lg:justify-between lg:space-y-0">
+      {/* Painel Expansível: Ver análise (recolhido por padrão) */}
+      {showAnalytics && (
+        <div className="grid gap-4 rounded-2xl border border-[#20242E] bg-[#12141A] p-5 lg:grid-cols-[1.5fr_1fr]">
           <div>
-            <CardTitle className="text-base">Contas da plataforma</CardTitle>
-            <CardDescription>
-              Consulte cada conta, exclua individualmente ou selecione pendentes para exclusão em
-              lote com validação de segurança.
-            </CardDescription>
+            <h2 className="text-sm font-bold text-white">Análise de consumo (últimos 14 dias)</h2>
+            <p className="text-xs text-slate-400">
+              Custo real atribuído por dia em todas as organizações.
+            </p>
+            <div className="mt-4">
+              {resumo?.serie_14d?.some((item) => item.custo_usd > 0) ? (
+                <ChartContainer
+                  config={{ custo: { label: "Custo", color: "#F97316" } }}
+                  className="h-52 w-full"
+                >
+                  <AreaChart data={resumo.serie_14d} margin={{ left: 4, right: 12 }}>
+                    <defs>
+                      <linearGradient id="admin-user-cost-orange" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#F97316" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#F97316" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} stroke="#1E222A" />
+                    <XAxis
+                      dataKey="data"
+                      tickFormatter={(value) => String(value).slice(5)}
+                      tickLine={false}
+                      axisLine={false}
+                      stroke="#64748B"
+                    />
+                    <YAxis
+                      tickFormatter={(value) => `$${Number(value).toFixed(2)}`}
+                      width={52}
+                      tickLine={false}
+                      axisLine={false}
+                      stroke="#64748B"
+                    />
+                    <ChartTooltip
+                      content={<ChartTooltipContent formatter={(value) => usd(Number(value))} />}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="custo_usd"
+                      name="custo"
+                      stroke="#F97316"
+                      fill="url(#admin-user-cost-orange)"
+                      strokeWidth={2}
+                    />
+                  </AreaChart>
+                </ChartContainer>
+              ) : (
+                <p className="flex h-52 items-center justify-center rounded-xl border border-[#1E222A] bg-[#0E1015] text-xs text-slate-400">
+                  Sem custo de API registrado nos últimos 14 dias.
+                </p>
+              )}
+            </div>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
+
+          <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-4">
+            <h3 className="text-sm font-bold text-white">Top consumidores do mês</h3>
+            <p className="text-xs text-slate-400">Selecione uma conta para abrir a ficha.</p>
+            <div className="mt-3 space-y-1.5">
+              {topConsumers.map((u, idx) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedUserId(u.id);
+                    setMobileShowProfile(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:border-[#232732] hover:bg-[#161820]"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F97316]/15 text-[11px] font-bold text-[#F97316]">
+                    {idx + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-semibold text-white">
+                      {u.full_name || u.email}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-400">
+                      {u.operacao.requisicoes_mes} requisições
+                    </span>
+                  </span>
+                  <span className="text-xs font-bold text-white tabular-nums">
+                    {usd(u.operacao.custo_mes_usd)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Duas Áreas: Diretório à esquerda + Ficha individual à direita */}
+      <div className="grid items-start gap-5 lg:grid-cols-[400px_minmax(0,1fr)] xl:grid-cols-[430px_minmax(0,1fr)]">
+        {/* ÁREA ESQUERDA: Diretório de usuários */}
+        <section
+          aria-label="Diretório de usuários"
+          className={cn(
+            "rounded-2xl border border-[#20242E] bg-[#12141A] shadow-xl overflow-hidden",
+            mobileShowProfile && "hidden lg:block",
+          )}
+        >
+          {/* Topo do Diretório: Busca, Filtros, Contagem e Lote */}
+          <div className="space-y-3 border-b border-[#1E222A] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-white">Diretório de usuários</h2>
+                <p className="text-[11px] text-slate-400">
+                  {filtered.length} de {usuarios.length} contas
+                </p>
+              </div>
+              {batchSelectedUsers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openBatchDelete}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-500/25"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir ({batchSelectedUsers.length})
+                </button>
+              )}
+            </div>
+
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
+              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
                 value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
+                onChange={(e) => {
+                  setSearch(e.target.value);
                   setCurrentPage(1);
                 }}
-                placeholder="Buscar nome, e-mail ou organização"
-                className="w-full pl-9 sm:w-72"
+                placeholder="Buscar por nome, e-mail ou organização..."
+                className="h-9 w-full rounded-lg border border-[#232732] bg-[#0B0C0E] pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none"
               />
             </div>
-            <select
-              value={filter}
-              onChange={(event) => {
-                setFilter(event.target.value as StatusFilter);
-                setCurrentPage(1);
-              }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-              aria-label="Filtrar usuários"
-            >
-              <option value="todos">Todos</option>
-              <option value="liberados">Liberados</option>
-              <option value="pendentes">Pendentes</option>
-              <option value="com_custo">Com custo no mês</option>
-            </select>
-            <select
-              value={pageSize}
-              onChange={(event) => {
-                setPageSize(Number(event.target.value) as (typeof PAGE_SIZE_OPTIONS)[number]);
-                setCurrentPage(1);
-              }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-              aria-label="Usuários por página"
-            >
-              {PAGE_SIZE_OPTIONS.map((size) => (
-                <option key={size} value={size}>
-                  {size} por página
-                </option>
-              ))}
-            </select>
-          </div>
-        </CardHeader>
-        {selected.size > 0 && (
-          <div className="flex flex-col justify-between gap-3 border-b bg-muted/40 px-5 py-3 sm:flex-row sm:items-center">
-            <p className="text-sm">
-              <strong>{selected.size}</strong> conta
-              {selected.size === 1 ? " pendente selecionada" : "s pendentes selecionadas"}
-            </p>
-            <div className="flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                Limpar
-              </Button>
-              <Button variant="destructive" size="sm" onClick={openBulkDelete}>
-                <Trash2 className="mr-2 h-4 w-4" />
-                Excluir selecionadas
-              </Button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={planFilter}
+                onChange={(e) => {
+                  setPlanFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                aria-label="Filtrar por plano"
+                className="h-8 rounded-lg border border-[#232732] bg-[#0E1015] px-2.5 text-[11px] text-slate-200 focus:border-[#F97316] focus:outline-none"
+              >
+                <option value="todos">Todos os planos</option>
+                {planOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as StatusFilter);
+                  setCurrentPage(1);
+                }}
+                aria-label="Filtrar por status"
+                className="h-8 rounded-lg border border-[#232732] bg-[#0E1015] px-2.5 text-[11px] text-slate-200 focus:border-[#F97316] focus:outline-none"
+              >
+                <option value="todos">Todos os status</option>
+                <option value="liberados">Liberados</option>
+                <option value="pendentes">Pendentes</option>
+                <option value="com_custo">Com custo no mês</option>
+              </select>
             </div>
+
+            {selectableInPage.length > 0 && (
+              <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-400 cursor-pointer">
+                <Checkbox
+                  checked={allPageSelected}
+                  onCheckedChange={(c) => toggleAllPage(c === true)}
+                  aria-label="Selecionar contas elegíveis desta página"
+                />
+                <span>Selecionar elegíveis desta página ({selectableInPage.length})</span>
+              </label>
+            )}
           </div>
-        )}
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] text-sm">
-            <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="w-12 px-5 py-3">
-                  <Checkbox
-                    checked={allSelected}
-                    onCheckedChange={(checked) => toggleAll(checked === true)}
-                    aria-label="Selecionar todas as contas pendentes desta página"
-                  />
-                </th>
-                <th className="px-3 py-3">Usuário</th>
-                <th className="px-3 py-3">Plano e status</th>
-                <th className="px-3 py-3">Uso mensal</th>
-                <th className="px-3 py-3">API</th>
-                <th className="px-3 py-3">WhatsApp</th>
-                <th className="px-3 py-3">Atividade rastreada</th>
-                <th className="px-5 py-3 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {paginatedUsers.map((user) => {
-                const plan = userPlan(user, planos);
-                const canSelect = !user.acesso_liberado && !user.is_super_admin;
-                return (
-                  <tr key={user.id} className="hover:bg-muted/20">
-                    <td className="px-5 py-4">
-                      <Checkbox
-                        disabled={!canSelect}
-                        checked={selected.has(user.id)}
-                        onCheckedChange={(checked) => toggle(user.id, checked === true)}
-                        aria-label={`Selecionar ${user.email}`}
-                      />
-                    </td>
-                    <td className="px-3 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-primary">
-                          {(user.full_name || user.email).slice(0, 1).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="max-w-64 truncate font-medium">
-                            {user.full_name || user.email.split("@")[0]}
-                          </p>
-                          <p className="max-w-64 truncate text-xs text-muted-foreground">
-                            {user.email}
-                          </p>
-                          <p className="max-w-64 truncate text-[11px] text-muted-foreground">
-                            {user.org_nome || "Sem organização"}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-4">
-                      <div className="space-y-2">
-                        <p className="font-medium">{user.plano_nome || user.plan || "Sem plano"}</p>
-                        <StatusBadge user={user} />
-                      </div>
-                    </td>
-                    <td className="px-3 py-4">
-                      <UsageCell user={user} plan={plan} />
-                    </td>
-                    <td className="px-3 py-4">
-                      <p
-                        className={cn(
-                          "font-semibold",
-                          user.operacao.custo_hoje_usd > 0 && "text-destructive",
-                        )}
-                      >
-                        {usd(user.operacao.custo_hoje_usd)} hoje
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {usd(user.operacao.custo_mes_usd)} · {user.operacao.requisicoes_mes} req.
-                      </p>
-                    </td>
-                    <td className="px-3 py-4">
-                      <p className="font-medium">
-                        {user.operacao.whatsapp.conectados}/{user.operacao.whatsapp.total}{" "}
-                        conectados
-                      </p>
-                      <p className="mt-1 max-w-40 truncate text-xs text-muted-foreground">
-                        {user.operacao.whatsapp.numeros
-                          .map((item) => item.numero)
-                          .filter(Boolean)
-                          .join(", ") || "Nenhum número"}
-                      </p>
-                    </td>
-                    <td className="px-3 py-4">
-                      <p className="text-xs">{formatDate(user.operacao.ultima_atividade?.em)}</p>
-                      {user.operacao.ultima_atividade && (
-                        <p className="mt-1 max-w-44 truncate text-[11px] text-muted-foreground">
-                          {serviceLabel(user.operacao.ultima_atividade.servico)}
-                        </p>
+
+          {/* Lista compacta */}
+          <div className="divide-y divide-[#1E222A] max-h-[660px] overflow-y-auto">
+            {paginatedUsers.map((user) => {
+              const isSelected = selectedUser?.id === user.id;
+              const eligibility = avaliarElegibilidadeExclusao(user, actorId);
+              const initial = (user.full_name || user.email).slice(0, 1).toUpperCase();
+              const planName = user.plano_nome || user.plan || "Sem plano";
+
+              return (
+                <div
+                  key={user.id}
+                  className={cn(
+                    "flex items-start gap-2.5 px-3.5 py-3 transition-colors",
+                    isSelected
+                      ? "border-l-2 border-[#F97316] bg-[#F97316]/10"
+                      : "hover:bg-[#161820]/80",
+                  )}
+                >
+                  <div className="pt-1">
+                    <Checkbox
+                      disabled={!eligibility.elegivel}
+                      checked={batchSelected.has(user.id)}
+                      onCheckedChange={(c) => toggleBatch(user.id, c === true)}
+                      aria-label={`Selecionar ${user.email} para lote`}
+                      title={eligibility.motivoBloqueio ?? "Selecionar para exclusão em lote"}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUserId(user.id);
+                      setMobileShowProfile(true);
+                    }}
+                    className="flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none"
+                  >
+                    <span
+                      className={cn(
+                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                        isSelected
+                          ? "bg-[#F97316] text-black"
+                          : "border border-[#232732] bg-[#161820] text-slate-200",
                       )}
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="flex justify-end gap-2">
-                        <Button variant="outline" size="sm" onClick={() => setDetailUser(user)}>
-                          Detalhes
-                          <ChevronRight className="ml-1 h-3.5 w-3.5" />
-                        </Button>
-                        {!user.is_super_admin &&
-                          (user.acesso_liberado ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={rowBusy === user.id}
-                              onClick={() => changeAccess(user, false)}
-                            >
-                              {rowBusy === user.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                "Bloquear"
-                              )}
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              disabled={rowBusy === user.id}
-                              onClick={() => {
-                                setAccessUser(user);
-                                setAccessPlanId(activePlans[0]?.id ?? "");
-                              }}
-                            >
-                              Liberar
-                            </Button>
-                          ))}
-                        <Button
-                          variant={canSelect ? "outline" : "ghost"}
-                          size="sm"
-                          disabled={!canSelect || rowBusy === user.id}
-                          onClick={() => deleteSingleUser(user)}
-                          aria-label={`Excluir conta de ${user.email}`}
-                          title={
-                            canSelect
-                              ? "Excluir conta pendente"
-                              : "Exclusão protegida: bloqueie a conta ou preserve o histórico"
-                          }
-                          className={cn(
-                            canSelect &&
-                              "border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive",
-                          )}
-                        >
-                          {canSelect ? (
-                            <>
-                              <Trash2 className="mr-1.5 h-4 w-4" />
-                              Excluir
-                            </>
-                          ) : (
-                            <>
-                              <ShieldCheck className="mr-1.5 h-4 w-4" />
-                              Protegida
-                            </>
-                          )}
-                        </Button>
+                    >
+                      {initial}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-xs font-semibold text-white">
+                          {user.full_name || user.email.split("@")[0]}
+                        </p>
+                        <StatusPill user={user} />
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {!filtered.length && (
-                <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">
-                    Nenhum usuário encontrado com esses filtros.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex flex-col gap-3 border-t px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-muted-foreground">
-            Exibindo {visibleStart}–{visibleEnd} de {filtered.length} filtrados · {usuarios.length}{" "}
-            no total. Contas com histórico e super admins são protegidos contra exclusão.
-          </p>
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => setCurrentPage((value) => Math.max(1, value - 1))}
-              aria-label="Página anterior"
-            >
-              <ChevronLeft className="mr-1 h-4 w-4" />
-              Anterior
-            </Button>
-            <span className="min-w-24 text-center text-xs font-medium text-foreground">
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400">{user.email}</p>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                        <span className="truncate">{user.org_nome || "Sem organização"}</span>
+                        <span className="shrink-0 rounded bg-[#161820] px-1.5 py-0.5 text-slate-300">
+                          {planName}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+
+            {!paginatedUsers.length && (
+              <p className="px-4 py-12 text-center text-xs text-slate-400">
+                Nenhum usuário encontrado com esses filtros.
+              </p>
+            )}
+          </div>
+
+          {/* Paginação */}
+          <div className="flex items-center justify-between border-t border-[#1E222A] bg-[#0E1015] px-4 py-3 text-[11px] text-slate-400">
+            <span>
               Página {page} de {totalPages}
             </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= totalPages}
-              onClick={() => setCurrentPage((value) => Math.min(totalPages, value + 1))}
-              aria-label="Próxima página"
-            >
-              Próxima
-              <ChevronRight className="ml-1 h-4 w-4" />
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex h-7 items-center gap-1 rounded border border-[#232732] bg-[#161820] px-2 text-slate-200 hover:border-[#F97316]/40 disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Anterior
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex h-7 items-center gap-1 rounded border border-[#232732] bg-[#161820] px-2 text-slate-200 hover:border-[#F97316]/40 disabled:opacity-40"
+              >
+                Próxima
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-        </div>
-      </Card>
+        </section>
 
+        {/* ÁREA DIREITA: Ficha individual do usuário */}
+        <section
+          aria-label="Ficha do usuário"
+          className={cn(
+            "space-y-4",
+            !mobileShowProfile && "hidden lg:block",
+          )}
+        >
+          {!selectedUser ? (
+            <div className="rounded-2xl border border-dashed border-[#262B36] bg-[#12141A] p-12 text-center">
+              <UserRound className="mx-auto h-8 w-8 text-slate-500" />
+              <p className="mt-3 text-sm font-semibold text-white">Selecione um usuário</p>
+              <p className="mt-1 text-xs text-slate-400">
+                Escolha uma conta no diretório à esquerda para visualizar a ficha completa.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Botão Voltar no Mobile */}
+              <button
+                type="button"
+                onClick={() => setMobileShowProfile(false)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#232732] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-slate-200 lg:hidden"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Voltar ao diretório
+              </button>
+
+              {/* Card Cabeçalho + Ações da Ficha */}
+              <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 shadow-xl">
+                <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#F97316]/35 bg-[#F97316]/15 text-base font-bold text-[#F97316]">
+                      {(selectedUser.full_name || selectedUser.email).slice(0, 1).toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="truncate text-lg font-bold text-white">
+                          {selectedUser.full_name || selectedUser.email.split("@")[0]}
+                        </h2>
+                        <StatusPill user={selectedUser} />
+                      </div>
+                      <p className="truncate text-xs text-slate-300">{selectedUser.email}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                        {selectedUser.org_nome || "Sem organização"} · cadastrado em{" "}
+                        {formatDate(selectedUser.created_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Ações permitidas */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!selectedUser.is_super_admin && (
+                      <button
+                        type="button"
+                        onClick={() => openEditPlan(selectedUser)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#232732] bg-[#161820] px-3 text-xs font-medium text-slate-200 hover:border-[#F97316]/40 hover:text-white"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-[#F97316]" />
+                        Editar plano e cotas
+                      </button>
+                    )}
+
+                    {!selectedUser.is_super_admin &&
+                      (selectedUser.acesso_liberado ? (
+                        <button
+                          type="button"
+                          disabled={rowBusy === selectedUser.id}
+                          onClick={() => changeAccess(selectedUser, false)}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+                        >
+                          {rowBusy === selectedUser.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <ShieldAlert className="h-3.5 w-3.5" />
+                          )}
+                          Bloquear conta
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={rowBusy === selectedUser.id}
+                          onClick={() => {
+                            setAccessUser(selectedUser);
+                            setAccessPlanId(
+                              selectedUser.plano_id ?? activePlans[0]?.id ?? "",
+                            );
+                          }}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#F97316] px-3 text-xs font-bold text-black hover:bg-[#FB923C] disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Liberar conta
+                        </button>
+                      ))}
+
+                    <button
+                      type="button"
+                      disabled={!selectedEligibility?.elegivel || rowBusy === selectedUser.id}
+                      onClick={() => openSingleDelete(selectedUser)}
+                      aria-label={`Excluir conta de ${selectedUser.email}`}
+                      title={
+                        selectedEligibility?.motivoBloqueio ?? "Excluir conta de usuário"
+                      }
+                      className={cn(
+                        "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors",
+                        selectedEligibility?.elegivel
+                          ? "border-red-500/40 bg-red-500/15 text-red-300 hover:bg-red-500/25"
+                          : "cursor-not-allowed border-[#232732] bg-[#161820] text-slate-500 opacity-70",
+                      )}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Excluir conta
+                    </button>
+                  </div>
+                </div>
+
+                {selectedEligibility && !selectedEligibility.elegivel && (
+                  <p className="mt-3 flex items-center gap-2 rounded-xl border border-[#232732] bg-[#0E1015] px-3.5 py-2 text-[11px] text-slate-300">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#F97316]" />
+                    <span>
+                      <strong>Proteção ativa:</strong> {selectedEligibility.motivoBloqueio}
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              {/* Bloco 1: Identificação + Bloco 2: Plano e assinatura */}
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <UserRound className="h-4 w-4 text-[#F97316]" />
+                    Identificação
+                  </h3>
+                  <dl className="mt-3 space-y-2 text-xs">
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Nome</dt>
+                      <dd className="font-medium text-white text-right truncate">
+                        {selectedUser.full_name || "Não informado"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">E-mail</dt>
+                      <dd className="font-medium text-white text-right truncate">
+                        {selectedUser.email}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Organização</dt>
+                      <dd className="font-medium text-white text-right truncate">
+                        {selectedUser.org_nome || "Sem organização"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Perfil de acesso</dt>
+                      <dd className="font-medium text-white">
+                        {selectedUser.is_super_admin ? "Super Admin" : "Usuário"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Data de cadastro</dt>
+                      <dd className="font-medium text-white">
+                        {formatDate(selectedUser.created_at)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-400">Status da conta</dt>
+                      <dd>
+                        <StatusPill user={selectedUser} />
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <SlidersHorizontal className="h-4 w-4 text-[#F97316]" />
+                    Plano e assinatura
+                  </h3>
+                  <dl className="mt-3 space-y-2 text-xs">
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Plano atual</dt>
+                      <dd className="font-semibold text-white">
+                        {selectedUser.plano_nome || selectedUser.plan || "Sem plano"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Situação</dt>
+                      <dd className="font-medium text-white capitalize">
+                        {selectedUser.plan_status || (selectedUser.acesso_liberado ? "Ativo" : "Pendente")}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Franquia leads / sites</dt>
+                      <dd className="font-medium text-white">
+                        {compact(selectedUser.leads_override ?? selectedPlan?.limite_leads)} leads ·{" "}
+                        {compact(selectedUser.sites_override ?? selectedPlan?.limite_sites)} sites
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
+                      <dt className="text-slate-400">Campanhas / WhatsApp</dt>
+                      <dd className="font-medium text-white">
+                        {compact(selectedPlan?.limite_campanhas)} camp. ·{" "}
+                        {compact(selectedPlan?.limite_whatsapp)} chips
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-400">Fim do trial / vencimento</dt>
+                      <dd className="font-medium text-white">
+                        {selectedUser.trial_ends_at
+                          ? formatDate(selectedUser.trial_ends_at)
+                          : "Não informado"}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+
+              {/* Bloco 3: Consumo */}
+              <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <CircleDollarSign className="h-4 w-4 text-[#F97316]" />
+                    Consumo e limites mensais
+                  </h3>
+                  {selectedUser.sites_bonus > 0 && (
+                    <span className="rounded-full border border-[#F97316]/40 bg-[#F97316]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#F97316]">
+                      +{selectedUser.sites_bonus} créditos bônus de site
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
+                    <p className="text-[11px] text-slate-400">Custo do dia</p>
+                    <p className="mt-1 text-base font-bold text-white tabular-nums">
+                      {usd(selectedUser.operacao.custo_hoje_usd)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
+                    <p className="text-[11px] text-slate-400">Custo do mês</p>
+                    <p className="mt-1 text-base font-bold text-white tabular-nums">
+                      {usd(selectedUser.operacao.custo_mes_usd)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
+                    <p className="text-[11px] text-slate-400">Requisições API</p>
+                    <p className="mt-1 text-base font-bold text-white tabular-nums">
+                      {selectedUser.operacao.requisicoes_mes.toLocaleString("pt-BR")}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
+                    <p className="text-[11px] text-slate-400">Sites / Campanhas</p>
+                    <p className="mt-1 text-base font-bold text-white tabular-nums">
+                      {selectedUser.operacao.consumo_mes.sites} /{" "}
+                      {selectedUser.operacao.consumo_mes.campanhas}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex justify-between text-xs text-slate-300">
+                    <span>Leads utilizados no mês</span>
+                    <span className="font-semibold tabular-nums">
+                      {compact(selectedUser.operacao.consumo_mes.leads)} /{" "}
+                      {compact(selectedUser.leads_override ?? selectedPlan?.limite_leads)}
+                    </span>
+                  </div>
+                  <Progress
+                    value={usagePercent(
+                      selectedUser.operacao.consumo_mes.leads,
+                      selectedUser.leads_override ?? selectedPlan?.limite_leads,
+                    )}
+                    className="h-2"
+                  />
+                </div>
+              </div>
+
+              {/* Bloco 4: WhatsApp + Bloco 5: Atividade e Credenciais */}
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                      <MessageCircle className="h-4 w-4 text-emerald-400" />
+                      WhatsApp
+                    </h3>
+                    <span className="text-xs font-semibold text-slate-300">
+                      {selectedUser.operacao.whatsapp.conectados}/
+                      {selectedUser.operacao.whatsapp.total} conectados
+                    </span>
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    {selectedUser.operacao.whatsapp.numeros.length ? (
+                      selectedUser.operacao.whatsapp.numeros.map((num) => (
+                        <div
+                          key={num.id}
+                          className="flex items-center justify-between rounded-xl border border-[#1E222A] bg-[#0E1015] px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-white">{num.nome}</p>
+                            <p className="text-[11px] text-slate-400">
+                              {num.numero || "Número ainda não pareado"}
+                            </p>
+                          </div>
+                          <span
+                            className={cn(
+                              "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                              num.status === "conectado"
+                                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                                : "border-slate-600/40 bg-slate-800/60 text-slate-300",
+                            )}
+                          >
+                            {num.status}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3 text-xs text-slate-400">
+                        Nenhuma instância WhatsApp configurada.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 space-y-3">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Activity className="h-4 w-4 text-[#F97316]" />
+                    Atividade e consumo
+                  </h3>
+                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3 text-xs">
+                    <p className="text-slate-400">Última atividade rastreada</p>
+                    <p className="mt-1 font-semibold text-white">
+                      {formatDate(selectedUser.operacao.ultima_atividade?.em)}
+                    </p>
+                    {selectedUser.operacao.ultima_atividade && (
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {serviceLabel(selectedUser.operacao.ultima_atividade.servico)} ·{" "}
+                        {selectedUser.operacao.ultima_atividade.acao}
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {selectedUser.operacao.servicos.length ? (
+                      selectedUser.operacao.servicos.map((svc) => (
+                        <div
+                          key={svc.service}
+                          className="flex items-center justify-between rounded-lg border border-[#1E222A] bg-[#0E1015] px-3 py-2 text-xs"
+                        >
+                          <span className="text-slate-300">{serviceLabel(svc.service)}</span>
+                          <span className="font-semibold text-white tabular-nums">
+                            {usd(svc.cost_usd)} · {svc.requests_count} req.
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-xs text-slate-400">
+                        Nenhum consumo de API registrado neste mês.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Gráfico de 14 dias da conta + Credenciais administrativas */}
+              <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 space-y-4">
+                <h3 className="text-sm font-bold text-white">Histórico de custo (14 dias)</h3>
+                {selectedUser.operacao.serie_14d.some((item) => item.custo_usd > 0) ? (
+                  <ChartContainer
+                    config={{ custo: { label: "Custo", color: "#F97316" } }}
+                    className="h-44 w-full"
+                  >
+                    <LineChart data={selectedUser.operacao.serie_14d} margin={{ left: 4, right: 12 }}>
+                      <CartesianGrid vertical={false} stroke="#1E222A" />
+                      <XAxis
+                        dataKey="data"
+                        tickFormatter={(value) => String(value).slice(5)}
+                        tickLine={false}
+                        axisLine={false}
+                        stroke="#64748B"
+                      />
+                      <YAxis
+                        tickFormatter={(value) => `$${Number(value).toFixed(2)}`}
+                        width={48}
+                        tickLine={false}
+                        axisLine={false}
+                        stroke="#64748B"
+                      />
+                      <ChartTooltip
+                        content={<ChartTooltipContent formatter={(value) => usd(Number(value))} />}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="custo_usd"
+                        name="custo"
+                        stroke="#F97316"
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                    </LineChart>
+                  </ChartContainer>
+                ) : (
+                  <p className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-4 text-center text-xs text-slate-400">
+                    Sem custo registrado nos últimos 14 dias para esta conta.
+                  </p>
+                )}
+
+                <div className="border-t border-[#1E222A] pt-4">
+                  <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <KeyRound className="h-3.5 w-3.5 text-[#F97316]" />
+                    Credenciais de acesso
+                  </div>
+                  <AdminUserCredentials
+                    key={selectedUser.id}
+                    userId={selectedUser.id}
+                    email={selectedUser.email}
+                    protegida={selectedUser.is_super_admin}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+
+      {/* Modal: Adicionar usuário */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent>
+        <DialogContent className="border-[#232732] bg-[#12141A] text-white">
           <DialogHeader>
             <DialogTitle>Adicionar usuário</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="text-slate-400">
               A conta criada pelo administrador nasce com acesso liberado e organização própria.
             </DialogDescription>
           </DialogHeader>
@@ -1078,24 +1405,31 @@ export function AdminUserOperations({
               value={newEmail}
               onChange={(event) => setNewEmail(event.target.value)}
               placeholder="nome@empresa.com"
+              className="border-[#232732] bg-[#0B0C0E] text-white"
             />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)}>
               Cancelar
             </Button>
-            <Button disabled={busy} onClick={addUser}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Criar conta
+            <Button
+              disabled={busy}
+              onClick={addUser}
+              className="bg-[#F97316] text-black hover:bg-[#FB923C]"
+            >
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Criar conta
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
+      {/* Modal: Liberar acesso */}
       <Dialog open={Boolean(accessUser)} onOpenChange={(open) => !open && setAccessUser(null)}>
-        <DialogContent>
+        <DialogContent className="border-[#232732] bg-[#12141A] text-white">
           <DialogHeader>
             <DialogTitle>Liberar acesso</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="text-slate-400">
               Escolha o plano de {accessUser?.email}. O acesso e o vínculo do plano são aplicados
               juntos.
             </DialogDescription>
@@ -1106,12 +1440,11 @@ export function AdminUserOperations({
               id="access-plan"
               value={accessPlanId}
               onChange={(event) => setAccessPlanId(event.target.value)}
-              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              className="h-10 w-full rounded-md border border-[#232732] bg-[#0B0C0E] px-3 text-sm text-white"
             >
               {activePlans.map((plan) => (
                 <option key={plan.id} value={plan.id}>
-                  {plan.nome} · R${" "}
-                  {plan.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                  {plan.nome} · R$ {plan.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                 </option>
               ))}
             </select>
@@ -1123,6 +1456,7 @@ export function AdminUserOperations({
             <Button
               disabled={!accessUser || !accessPlanId || rowBusy === accessUser?.id}
               onClick={() => accessUser && changeAccess(accessUser, true, accessPlanId)}
+              className="bg-[#F97316] text-black hover:bg-[#FB923C]"
             >
               Liberar acesso
             </Button>
@@ -1130,6 +1464,83 @@ export function AdminUserOperations({
         </DialogContent>
       </Dialog>
 
+      {/* Modal: Editar plano e cotas */}
+      <Dialog open={Boolean(editPlanUser)} onOpenChange={(open) => !open && setEditPlanUser(null)}>
+        <DialogContent className="border-[#232732] bg-[#12141A] text-white">
+          <DialogHeader>
+            <DialogTitle>Editar plano e cotas</DialogTitle>
+            <DialogDescription className="text-slate-400">
+              Ajuste o plano contratado ou defina limites individuais para {editPlanUser?.email}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label htmlFor="edit-plan-select">Plano da organização</Label>
+              <select
+                id="edit-plan-select"
+                value={editPlanId}
+                onChange={(e) => setEditPlanId(e.target.value)}
+                className="mt-1 h-10 w-full rounded-md border border-[#232732] bg-[#0B0C0E] px-3 text-sm text-white"
+              >
+                {activePlans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nome}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <Label htmlFor="edit-leads-override">Leads (override)</Label>
+                <Input
+                  id="edit-leads-override"
+                  type="number"
+                  value={editLeadsOverride}
+                  onChange={(e) => setEditLeadsOverride(e.target.value)}
+                  placeholder="Padrão"
+                  className="mt-1 border-[#232732] bg-[#0B0C0E] text-white"
+                />
+              </div>
+              <div>
+                <Label htmlFor="edit-sites-override">Sites (override)</Label>
+                <Input
+                  id="edit-sites-override"
+                  type="number"
+                  value={editSitesOverride}
+                  onChange={(e) => setEditSitesOverride(e.target.value)}
+                  placeholder="Padrão"
+                  className="mt-1 border-[#232732] bg-[#0B0C0E] text-white"
+                />
+              </div>
+              <div>
+                <Label htmlFor="edit-sites-bonus">Bônus sites</Label>
+                <Input
+                  id="edit-sites-bonus"
+                  type="number"
+                  value={editSitesBonus}
+                  onChange={(e) => setEditSitesBonus(e.target.value)}
+                  className="mt-1 border-[#232732] bg-[#0B0C0E] text-white"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditPlanUser(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={saveEditPlan}
+              className="bg-[#F97316] text-black hover:bg-[#FB923C]"
+            >
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Salvar alterações
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Exclusão segura de conta(s) */}
       <Dialog
         open={deleteOpen}
         onOpenChange={(open) => {
@@ -1138,83 +1549,114 @@ export function AdminUserOperations({
             setDeleteTargets([]);
             setDeleteConfirm("");
             setDeleteWithData(false);
+            setDeleteError(null);
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="border-[#232732] bg-[#12141A] text-white">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
+            <DialogTitle className="flex items-center gap-2 text-red-400">
               <AlertTriangle className="h-5 w-5" />
-              Excluir {deleteTargets.length} conta{deleteTargets.length === 1 ? "" : "s"}
+              {singleDeleteTarget ? "Excluir conta de usuário?" : "Excluir contas selecionadas?"}
             </DialogTitle>
-            <DialogDescription>
-              Somente contas pendentes e sem dados serão excluídas. Contas que já consumiram API,
-              criaram leads, campanhas, sites ou WhatsApp serão bloqueadas automaticamente para
-              preservar o histórico.
+            <DialogDescription className="text-slate-400">
+              Esta ação revoga o acesso no Supabase Auth. Dados compartilhados de outras
+              organizações e contas protegidas são preservados.
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-32 overflow-y-auto rounded-lg border bg-muted/30 p-3 text-xs">
-            {deleteTargets.map((user) => (
-              <p key={user.id} className="truncate">
-                {user.email}
+
+          {singleDeleteTarget ? (
+            <div className="space-y-3 rounded-xl border border-[#232732] bg-[#0E1015] p-3.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Nome:</span>
+                <span className="font-semibold text-white">
+                  {singleDeleteTarget.full_name || "Não informado"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">E-mail:</span>
+                <span className="font-mono text-white">{singleDeleteTarget.email}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Organização:</span>
+                <span className="text-white">
+                  {singleDeleteTarget.org_nome || "Sem organização"}
+                </span>
+              </div>
+              {singleDeleteCheck?.temDadosHistoricos && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-200">
+                  Esta conta possui histórico operacional (leads, campanhas, buscas ou consumo).
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-[#232732] bg-[#0E1015] p-3.5 text-xs">
+              <p className="font-semibold text-white">
+                Selecionadas: {batchSummary.total} · Elegíveis: {batchSummary.elegiveis.length} ·
+                Protegidas: {batchSummary.protegidas.length}
               </p>
-            ))}
-          </div>
-          {deleteTargets.length === 1 && (
-            <label className="flex items-start gap-2 rounded-lg border border-destructive/40 p-3 text-xs">
+              {batchSummary.protegidas.length > 0 && (
+                <div className="max-h-24 space-y-1 overflow-y-auto border-t border-[#1E222A] pt-2 text-[11px] text-amber-300">
+                  {batchSummary.protegidas.map((p) => (
+                    <p key={p.user.id} className="truncate">
+                      • {p.user.email}: {p.motivo}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {singleDeleteTarget && singleDeleteCheck?.temDadosHistoricos && (
+            <label className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs cursor-pointer">
               <Checkbox
                 checked={deleteWithData}
-                onCheckedChange={(value) => {
-                  setDeleteWithData(value === true);
-                  setDeleteConfirm("");
-                }}
+                onCheckedChange={(value) => setDeleteWithData(value === true)}
               />
-              <span>
-                <strong className="text-destructive">Apagar também todos os dados</strong> (leads,
-                campanhas, chips, histórico). Irreversível. Só para conta bloqueada e sem chip
-                WhatsApp conectado; se qualquer parte falhar, nada é apagado.
+              <span className="text-slate-200">
+                <strong className="text-red-300">Remover também histórico operacional</strong>{" "}
+                (leads, campanhas, buscas e instâncias desta conta). Ação irreversível.
               </span>
             </label>
           )}
+
+          {deleteError && (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/15 p-3 text-xs text-red-200">
+              <p className="font-semibold">Não foi possível concluir a exclusão:</p>
+              <p className="mt-1">{deleteError}</p>
+            </div>
+          )}
+
           <div className="space-y-2">
-            <Label htmlFor="delete-confirm">
-              {deleteWithData && deleteTargets.length === 1
-                ? `Digite o e-mail ${deleteTargets[0].email} para confirmar`
-                : "Digite EXCLUIR para confirmar"}
-            </Label>
+            <Label htmlFor="delete-confirm">Digite EXCLUIR para confirmar</Label>
             <Input
               id="delete-confirm"
               value={deleteConfirm}
               onChange={(event) => setDeleteConfirm(event.target.value)}
+              placeholder="EXCLUIR"
+              className="border-[#232732] bg-[#0B0C0E] font-mono text-white"
             />
           </div>
+
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+            <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={busy}>
               Cancelar
             </Button>
             <Button
               variant="destructive"
               disabled={
                 busy ||
-                (deleteWithData && deleteTargets.length === 1
-                  ? deleteConfirm.trim().toLowerCase() !== deleteTargets[0].email.toLowerCase()
-                  : deleteConfirm !== "EXCLUIR")
+                batchSummary.elegiveis.length === 0 ||
+                deleteConfirm.trim() !== "EXCLUIR"
               }
-              onClick={deleteUsers}
+              onClick={executeDelete}
             >
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {deleteTargets.length === 1 ? "Excluir conta elegível" : "Excluir contas elegíveis"}
+              Confirmar exclusão
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <UserDetailsDialog
-        user={detailUser}
-        plan={detailUser ? userPlan(detailUser, planos) : undefined}
-        open={Boolean(detailUser)}
-        onOpenChange={(open) => !open && setDetailUser(null)}
-      />
     </div>
   );
 }

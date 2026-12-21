@@ -403,52 +403,286 @@ Deno.serve(
         return json({ ok: true, ...resultado });
       }
 
-      // Exclusão de conta pelo admin — apaga do Auth (cascata via FK/trigger para profiles,
-      // Somente contas pendentes e sem dados podem ser excluídas; a RPC é transacional.
-      if (acao === "user_delete" || acao === "users_delete_bulk") {
-        const ids =
-          acao === "user_delete"
+      // Exclusão segura de conta pelo admin (individual ou em lote).
+      // Verifica permissões, protege própria conta / super admins / último admin de org /
+      // contas com acesso liberado / chips WhatsApp ativos, limpa FKs não-cascateadas
+      // sem apagar dados compartilhados e remove o usuário do Supabase Auth.
+      if (acao === "user_delete" || acao === "users_delete_bulk" || acao === "user_delete_forced") {
+        const isForced = acao === "user_delete_forced";
+        const rawIds =
+          acao === "user_delete" || isForced
             ? [String(b.user_id || "")]
             : Array.isArray(b.user_ids)
               ? b.user_ids.map(String)
               : [];
-        const userIds = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+        const userIds = [...new Set(rawIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
         if (!userIds.length || userIds.length > 100) {
           return json({ ok: false, reason: "usuarios_invalidos" }, 400);
         }
-        const { data, error } = await admin.rpc("admin_delete_pending_users", {
-          p_actor_id: userData.user.id,
-          p_user_ids: userIds,
-        });
-        if (error) return json({ ok: false, reason: "falha_deletar", detalhe: error.message }, 500);
-        return json(data);
-      }
 
-      // Exclusão definitiva de conta BLOQUEADA com histórico (irreversível). Exige o e-mail da
-      // conta digitado na tela (confirmar_email) — o servidor confere de novo.
-      if (acao === "user_delete_forced") {
-        const userId = String(b.user_id || "");
-        if (!/^[0-9a-f-]{36}$/i.test(userId))
-          return json({ ok: false, reason: "usuario_invalido" }, 400);
-        const { data: alvo } = await admin
-          .from("profiles")
-          .select("email")
-          .eq("id", userId)
-          .maybeSingle();
-        if (!alvo) return json({ ok: false, reason: "usuario_nao_encontrado" });
-        if (
-          String(b.confirmar_email || "")
-            .trim()
-            .toLowerCase() !== String(alvo.email ?? "").toLowerCase()
-        ) {
-          return json({ ok: false, reason: "confirmacao_invalida" });
+        const allowWithData = isForced || b.allow_with_data === true;
+
+        if (isForced) {
+          const { data: alvoConfirm } = await admin
+            .from("profiles")
+            .select("email")
+            .eq("id", userIds[0])
+            .maybeSingle();
+          if (!alvoConfirm) return json({ ok: false, reason: "usuario_nao_encontrado" });
+          if (
+            String(b.confirmar_email || "")
+              .trim()
+              .toLowerCase() !== String(alvoConfirm.email ?? "").toLowerCase()
+          ) {
+            return json({ ok: false, reason: "confirmacao_invalida" });
+          }
         }
-        const { data, error } = await admin.rpc("admin_delete_blocked_user", {
-          p_actor_id: userData.user.id,
-          p_user_id: userId,
+
+        let deletedCount = 0;
+        let blockedCount = 0;
+        let failedCount = 0;
+        const results: Array<Record<string, unknown>> = [];
+
+        for (const targetId of userIds) {
+          try {
+            const { data: alvo } = await admin
+              .from("profiles")
+              .select("id, email, is_super_admin, acesso_liberado")
+              .eq("id", targetId)
+              .maybeSingle();
+
+            if (!alvo) {
+              blockedCount++;
+              results.push({
+                user_id: targetId,
+                status: "blocked",
+                reason: "usuario_nao_encontrado",
+              });
+              continue;
+            }
+
+            if (targetId === userData.user.id) {
+              blockedCount++;
+              results.push({
+                user_id: targetId,
+                email: alvo.email,
+                status: "blocked",
+                reason: "propria_conta",
+              });
+              continue;
+            }
+
+            if (alvo.is_super_admin === true) {
+              blockedCount++;
+              results.push({
+                user_id: targetId,
+                email: alvo.email,
+                status: "blocked",
+                reason: "conta_protegida",
+              });
+              continue;
+            }
+
+            if (alvo.acesso_liberado === true) {
+              blockedCount++;
+              results.push({
+                user_id: targetId,
+                email: alvo.email,
+                status: "blocked",
+                reason: "conta_com_acesso",
+              });
+              continue;
+            }
+
+            // Verifica organizações próprias e vínculos de membros
+            const { data: ownedOrgs } = await admin
+              .from("orgs")
+              .select("id")
+              .eq("dono_user_id", targetId);
+            const ownedOrgIds = (ownedOrgs ?? []).map((o: { id: string }) => o.id);
+
+            let hasOtherMembers = false;
+            for (const orgId of ownedOrgIds) {
+              const { count: otherMembers } = await admin
+                .from("memberships")
+                .select("id", { count: "exact", head: true })
+                .eq("org_id", orgId)
+                .neq("user_id", targetId);
+              if ((otherMembers ?? 0) > 0) {
+                hasOtherMembers = true;
+                break;
+              }
+            }
+            if (hasOtherMembers) {
+              blockedCount++;
+              results.push({
+                user_id: targetId,
+                email: alvo.email,
+                status: "blocked",
+                reason: "organizacao_com_outros_membros",
+              });
+              continue;
+            }
+
+            // Verifica se é o último admin de alguma outra organização
+            const { data: userMemberships } = await admin
+              .from("memberships")
+              .select("org_id, papel")
+              .eq("user_id", targetId);
+            let isLastAdminElsewhere = false;
+            for (const m of userMemberships ?? []) {
+              if (ownedOrgIds.includes(m.org_id)) continue;
+              if (m.papel === "admin") {
+                const { count: otherAdmins } = await admin
+                  .from("memberships")
+                  .select("id", { count: "exact", head: true })
+                  .eq("org_id", m.org_id)
+                  .eq("papel", "admin")
+                  .neq("user_id", targetId);
+                if ((otherAdmins ?? 0) === 0) {
+                  isLastAdminElsewhere = true;
+                  break;
+                }
+              }
+            }
+            if (isLastAdminElsewhere) {
+              blockedCount++;
+              results.push({
+                user_id: targetId,
+                email: alvo.email,
+                status: "blocked",
+                reason: "ultimo_admin_organizacao",
+              });
+              continue;
+            }
+
+            // Verifica chips WhatsApp conectados/aguardando
+            const { count: chipsAtivos } = await admin
+              .from("wa_instancias")
+              .select("id", { count: "exact", head: true })
+              .eq("user_id", targetId)
+              .in("status", ["conectado", "aguardando"]);
+            if ((chipsAtivos ?? 0) > 0) {
+              blockedCount++;
+              results.push({
+                user_id: targetId,
+                email: alvo.email,
+                status: "blocked",
+                reason: "chip_whatsapp_ativo",
+                chips: chipsAtivos,
+              });
+              continue;
+            }
+
+            // Se não for exclusão com dados, verifica se há histórico operacional
+            if (!allowWithData) {
+              const tablesToCount = [
+                "leads",
+                "api_consumption_logs",
+                "wa_instancias",
+                "redes_buscas",
+                "sites_publicados",
+                "campanhas",
+              ];
+              let dataCount = 0;
+              for (const tbl of tablesToCount) {
+                const { count } = await admin
+                  .from(tbl)
+                  .select("id", { count: "exact", head: true })
+                  .eq("user_id", targetId);
+                dataCount += count ?? 0;
+              }
+              if (dataCount > 0) {
+                blockedCount++;
+                results.push({
+                  user_id: targetId,
+                  email: alvo.email,
+                  status: "blocked",
+                  reason: "conta_com_dados",
+                  records: dataCount,
+                });
+                continue;
+              }
+            }
+
+            // Limpeza segura de referências não-cascateadas (preservando dados de terceiros)
+            const cleanupOps = [
+              admin.from("leads").update({ assigned_to: null }).eq("assigned_to", targetId),
+              admin.from("notificacoes").update({ criado_por: null }).eq("criado_por", targetId),
+              admin.from("config_chaves").update({ atualizado_por: null }).eq("atualizado_por", targetId),
+              admin.from("config_chaves_auditoria").update({ alterado_por: null }).eq("alterado_por", targetId),
+              admin.from("apify_chaves").update({ criado_por: null }).eq("criado_por", targetId),
+              admin.from("apify_chaves_auditoria").update({ alterado_por: null }).eq("alterado_por", targetId),
+              admin.from("campanhas").update({ dispatch_released_by: null }).eq("dispatch_released_by", targetId),
+              admin.from("convites").delete().or(`de_user_id.eq.${targetId},para_user_id.eq.${targetId},por_user_id.eq.${targetId}`),
+            ];
+            await Promise.allSettled(cleanupOps);
+
+            if (ownedOrgIds.length > 0) {
+              await admin.from("orgs").delete().in("id", ownedOrgIds);
+            }
+
+            const { error: authErr } = await admin.auth.admin.deleteUser(targetId);
+            if (authErr) {
+              failedCount++;
+              results.push({
+                user_id: targetId,
+                email: alvo.email,
+                status: "failed",
+                reason: "falha_deletar",
+                detail: authErr.message,
+              });
+              continue;
+            }
+
+            console.log(
+              JSON.stringify({
+                event: "admin_user_deleted",
+                actor_id: userData.user.id,
+                target_user_id: targetId,
+                target_email: alvo.email,
+                allow_with_data: allowWithData,
+                timestamp: new Date().toISOString(),
+              }),
+            );
+
+            deletedCount++;
+            results.push({
+              user_id: targetId,
+              email: alvo.email,
+              status: "deleted",
+            });
+          } catch (err) {
+            failedCount++;
+            results.push({
+              user_id: targetId,
+              status: "failed",
+              reason: "falha_deletar",
+              detail: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+
+        if (isForced) {
+          const single = results[0] ?? {};
+          if (single.status === "deleted") {
+            return json({ ok: true, status: "deleted", user_id: userIds[0], email: single.email });
+          }
+          return json({
+            ok: false,
+            reason: single.reason ?? "falha_deletar",
+            detalhe: single.detail,
+            email: single.email,
+          });
+        }
+
+        return json({
+          ok: failedCount === 0,
+          deleted: deletedCount,
+          blocked: blockedCount,
+          failed: failedCount,
+          results,
         });
-        if (error) return json({ ok: false, reason: "falha_deletar", detalhe: error.message }, 500);
-        return json(data);
       }
 
       // Senha do cliente pelo admin: (a) define uma senha nova/temporária ou (b) gera um link de
