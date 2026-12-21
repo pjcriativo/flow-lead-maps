@@ -12,6 +12,7 @@ import {
   imagemDoEvento,
   transcreverAudio,
 } from "../_shared/wa-transcricao.ts";
+import { guardarMidiaRecebida } from "../_shared/wa-midia-recebida.ts";
 import { registrarMensagemDoDono, registrarPedidoDeSaida } from "../_shared/wa-saida.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
 import { corsHeaders, json } from "../_shared/cors.ts";
@@ -312,6 +313,29 @@ async function handleWebhook(req: Request): Promise<Response> {
       .maybeSingle();
 
     const iaAtiva = Boolean(convAi?.ai_enabled && !convAi?.ai_paused);
+
+    // Foto e áudio do cliente entram no histórico sempre (arquivo guardado). Com a IA ligada a
+    // leitura/transcrição vem logo abaixo; com a IA pausada fica a nota dizendo que não foi lida.
+    if ((inbound.type === "image" || inbound.type === "audio") && persisted.message_id) {
+      const midia = await guardarMidiaRecebida(admin, {
+        orgId: inst.org_id,
+        conversaId: persisted.conversation_id,
+        mensagemId: persisted.message_id,
+        tipo: inbound.type,
+        evento: body,
+      }).catch(() => ({ guardada: false as const, motivo: "erro inesperado ao guardar" }));
+      const nome = inbound.type === "audio" ? "Áudio" : "Imagem";
+      if (!iaAtiva || !midia.guardada) {
+        await admin.from("wa_conversa_notas").insert({
+          org_id: inst.org_id,
+          conversa_id: persisted.conversation_id,
+          author_id: null,
+          body: midia.guardada
+            ? `[Mídia] ${nome} do cliente recebido(a) e guardado(a) no histórico. A IA está pausada: ${inbound.type === "audio" ? "não foi transcrito" : "não foi lida"}.`
+            : `[Mídia] ${nome} do cliente recebido(a), mas não foi possível guardar: ${midia.motivo}.`,
+        });
+      }
+    }
     // Sem IA na conversa ninguém mais lê o texto: o descadastro é tratado aqui, não se perde.
     if (!iaAtiva && convAi && inbound.text) {
       await registrarPedidoDeSaida(admin, {

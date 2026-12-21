@@ -120,6 +120,15 @@ export interface AnexoMsg {
   url: string;
 }
 
+/** Texto do balão. O marcador "📷 Foto"/"🎤 Áudio" do envio some quando o arquivo aparece. */
+function textoDaMensagem(message: WaMensagem): string {
+  const texto = message.texto ?? "";
+  const ehMidia = message.tipo === "image" || message.tipo === "audio";
+  if (!ehMidia) return texto || (message.tipo === "text" ? "" : `[${message.tipo}]`);
+  if (message.media_signed_url && (texto === "📷 Foto" || texto === "🎤 Áudio")) return "";
+  return texto;
+}
+
 export interface MensagemChat {
   id: string;
   direcao: "in" | "out";
@@ -129,6 +138,8 @@ export interface MensagemChat {
   /** Chave de idempotência do envio manual: liga o balão local ao registro do servidor. */
   operationId?: string;
   anexo?: AnexoMsg;
+  /** Foto ou áudio da mensagem (link temporário do arquivo guardado). */
+  midia?: { tipo: "image" | "audio"; url: string | null };
 }
 
 export interface NotaLead {
@@ -652,7 +663,11 @@ export function WaConversas() {
                   mensagens: snapshot.messages.map((message: WaMensagem) => ({
                     id: message.id,
                     direcao: message.direcao === "out" ? "out" : "in",
-                    texto: message.texto || (message.tipo === "text" ? "" : `[${message.tipo}]`),
+                    texto: textoDaMensagem(message),
+                    midia:
+                      message.tipo === "image" || message.tipo === "audio"
+                        ? { tipo: message.tipo, url: message.media_signed_url ?? null }
+                        : undefined,
                     horario: new Date(
                       message.provider_occurred_at ?? message.criado_em,
                     ).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
@@ -1813,8 +1828,35 @@ export function WaConversas() {
                           </div>
                         )}
 
+                        {/* Foto ou áudio (arquivo guardado) */}
+                        {m.midia?.tipo === "image" &&
+                          (m.midia.url ? (
+                            <a href={m.midia.url} target="_blank" rel="noreferrer">
+                              <img
+                                src={m.midia.url}
+                                alt="Foto da conversa"
+                                loading="lazy"
+                                className="mb-2 max-h-72 max-w-full rounded-xl object-contain"
+                              />
+                            </a>
+                          ) : (
+                            <div className="mb-2 text-xs italic text-home-muted">
+                              📷 Foto (arquivo não disponível para exibir)
+                            </div>
+                          ))}
+                        {m.midia?.tipo === "audio" &&
+                          (m.midia.url ? (
+                            <audio controls preload="none" src={m.midia.url} className="mb-2 max-w-full" />
+                          ) : (
+                            <div className="mb-2 text-xs italic text-home-muted">
+                              🎤 Áudio (arquivo não disponível para exibir)
+                            </div>
+                          ))}
+
                         {/* Texto da mensagem */}
-                        <div className="whitespace-pre-wrap break-words">{m.texto}</div>
+                        {m.texto ? (
+                          <div className="whitespace-pre-wrap break-words">{m.texto}</div>
+                        ) : null}
 
                         {/* Horário e confirmação de entrega */}
                         <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-home-muted/80">

@@ -25,6 +25,8 @@ export type LeadFormValues = {
   listId: string;
   status: string;
   whatsappOptIn: boolean;
+  /** Contato descadastrado que autorizou de novo: reativa o envio de WhatsApp. */
+  reativarDescadastro: boolean;
 };
 
 const EMPTY_VALUES: LeadFormValues = {
@@ -42,6 +44,7 @@ const EMPTY_VALUES: LeadFormValues = {
   listId: "",
   status: "new",
   whatsappOptIn: false,
+  reativarDescadastro: false,
 };
 
 const STATUSES = [
@@ -98,6 +101,7 @@ export function LeadFormDialog({
             listId: lead.listId ?? "",
             status: lead.statusValue,
             whatsappOptIn: Boolean(lead.record.whatsapp_opt_in),
+            reativarDescadastro: false,
           }
         : EMPTY_VALUES,
     );
@@ -287,6 +291,24 @@ export function LeadFormDialog({
             />
             <span>Consentimento (opt-in) para contato via WhatsApp</span>
           </label>
+          {lead?.record.whatsapp_opt_out ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-white">
+              <input
+                type="checkbox"
+                checked={values.reativarDescadastro}
+                onChange={(event) => update("reativarDescadastro", event.target.checked)}
+                className="mt-0.5 size-4 rounded border-home-border bg-home-surface text-home-orange"
+              />
+              <span>
+                Este contato pediu para não receber mais mensagens
+                {lead.record.whatsapp_opt_out_at
+                  ? ` em ${new Date(lead.record.whatsapp_opt_out_at).toLocaleDateString("pt-BR")}`
+                  : ""}
+                . Marque aqui <strong>somente se ele autorizou receber de novo</strong>: o envio de
+                WhatsApp volta a valer para este contato.
+              </span>
+            </label>
+          ) : null}
           {serverError ? (
             <p
               role="alert"

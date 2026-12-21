@@ -4,6 +4,7 @@ import {
   authorizeWhatsappRequest,
   whatsappAuthorizationFailure,
 } from "../_shared/whatsapp-authorization.ts";
+import { caminhosDeMidia, filtrarNotasPorVisao } from "../_shared/wa-visao.ts";
 import { inicializarCofreWa, instanciaDaOrgComToken, obterAvatarInstancia } from "../_shared/wa.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -304,6 +305,18 @@ async function handleRequest(req: Request): Promise<Response> {
       numero: chip.numero,
       funcao: chip.funcao,
     }));
+    // Foto e áudio ficam no bucket privado `wa-midia`: o navegador recebe um link de 1 hora.
+    const mensagensOrdenadas = [...(messagesResult.data ?? [])].reverse();
+    const assinados = new Map<string, string>();
+    const caminhos = caminhosDeMidia(mensagensOrdenadas);
+    if (caminhos.length) {
+      const { data: links } = await admin.storage.from("wa-midia").createSignedUrls(caminhos, 3600);
+      for (const l of links ?? []) if (l.path && l.signedUrl) assinados.set(l.path, l.signedUrl);
+    }
+    const mensagensComMidia = mensagensOrdenadas.map((m) => ({
+      ...m,
+      media_signed_url: m.media_url ? (assinados.get(m.media_url) ?? null) : null,
+    }));
     let lead = null;
     let proposal = null;
     if (detail?.lead_id) {
@@ -342,13 +355,10 @@ async function handleRequest(req: Request): Promise<Response> {
       selected_id: detailId,
       instances,
       chips_ativos: chipsAtivos,
-      messages: [...(messagesResult.data ?? [])].reverse(),
+      messages: mensagensComMidia,
       // Custo, modelo e tokens da IA são da plataforma: só o admin interno enxerga a nota.
       visao: ehAdminInterno ? "admin" : "usuario",
-      notes: (notesResult.data ?? []).filter(
-        (nota: { body?: string | null }) =>
-          ehAdminInterno || !String(nota.body ?? "").startsWith("[Custo IA]"),
-      ),
+      notes: filtrarNotasPorVisao(notesResult.data ?? [], ehAdminInterno),
       events: eventsResult.data ?? [],
       tags: tagsResult.data ?? [],
       lead,

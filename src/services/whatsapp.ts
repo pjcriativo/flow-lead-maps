@@ -906,6 +906,8 @@ export type WaMensagem = {
   tipo: string;
   texto: string | null;
   media_url: string | null;
+  /** Link temporário (1 h) da foto ou áudio guardado, quando houver. */
+  media_signed_url?: string | null;
   /** Id do provedor (WhatsApp); só existe depois que o envio foi confirmado. */
   externo_id?: string | null;
   /** Chave de idempotência do envio manual (uuid gerado no navegador). */

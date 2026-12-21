@@ -146,7 +146,13 @@ export function LeadsPremiumView({
         ...(values.whatsappOptIn && (common.phone || common.whatsapp)
           ? {
               whatsapp_opt_in: true,
-              whatsapp_opt_in_at: editingLead.record.whatsapp_opt_in_at ?? new Date().toISOString(),
+              whatsapp_opt_in_at:
+                values.reativarDescadastro || !editingLead.record.whatsapp_opt_in_at
+                  ? new Date().toISOString()
+                  : editingLead.record.whatsapp_opt_in_at,
+              ...(values.reativarDescadastro && editingLead.record.whatsapp_opt_out
+                ? { whatsapp_opt_out: false, whatsapp_opt_out_at: null }
+                : {}),
               whatsapp_consent_source: editingLead.record.whatsapp_consent_source || "cadastro_manual",
               whatsapp_consent_purpose:
                 editingLead.record.whatsapp_consent_purpose || "prospeccao_comercial",

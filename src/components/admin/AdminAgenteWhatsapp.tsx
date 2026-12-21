@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { adminAcao } from "@/services/admin";
+import { ListaFalhasIa } from "@/components/whatsapp/WaFalhasProvedorIa";
 
 type Provedor = "openai" | "anthropic";
 type Chave = { propria: boolean; disponivel: boolean; ultimos4: string | null };
@@ -21,17 +22,6 @@ type Estado = {
     criado_em: string;
   }>;
 };
-
-/** Leitura simples do que o provedor respondeu: saldo, chave, sobrecarga. */
-function explicarFalha(f: NonNullable<Estado["falhas"]>[number]): string {
-  const motivo = `${f.codigo ?? ""} ${f.motivo ?? ""}`.toLowerCase();
-  if (/credit|balance|billing|quota|insufficient|http_402/.test(motivo))
-    return "sem saldo ou limite de uso atingido";
-  if (/http_401|invalid_api_key|authentication/.test(motivo)) return "chave inválida ou revogada";
-  if (/http_429|rate/.test(motivo)) return "limite de requisições";
-  if (/http_5\d\d|overload/.test(motivo)) return "provedor sobrecarregado";
-  return "erro do provedor";
-}
 
 const NOMES: Record<Provedor, string> = { openai: "OpenAI", anthropic: "Anthropic (Claude)" };
 const SUGESTOES: Record<Provedor, string[]> = {
@@ -221,46 +211,7 @@ export function SecaoAgenteWhatsapp() {
         </span>
       </label>
 
-      <section
-        aria-label="Falhas do provedor de IA nas últimas 48 horas"
-        className={`space-y-1 rounded-lg border p-3 text-sm ${
-          estado.falhas && estado.falhas.length > 0
-            ? "border-amber-500/40 bg-amber-500/10"
-            : "border-border"
-        }`}
-      >
-        <p className="font-semibold">Falhas do provedor de IA · últimas 48 horas</p>
-        {estado.falhas === undefined || estado.falhas === null ? (
-          <p className="text-xs text-muted-foreground">
-            Registro indisponível: o servidor não conseguiu ler as falhas (função admin-acoes
-            desatualizada ou tabela wa_ia_falhas ausente).
-          </p>
-        ) : estado.falhas.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            Nenhuma falha nas últimas 48 horas (sem saldo, chave inválida ou sobrecarga).
-          </p>
-        ) : (
-          <>
-            <p className="text-xs">
-              {estado.falhas.length} {estado.falhas.length === 1 ? "falha" : "falhas"}:
-            </p>
-            <ul className="list-disc pl-5 text-xs">
-              {estado.falhas.map((f, i) => (
-                <li key={`${f.criado_em}-${i}`}>
-                  {new Date(f.criado_em).toLocaleString("pt-BR")} ·{" "}
-                  {NOMES[f.provedor as Provedor] ?? f.provedor}: {explicarFalha(f)}
-                  {f.recuperado
-                    ? " (o atendimento seguiu pelo outro provedor)"
-                    : " (a conversa ficou para o vendedor)"}
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-muted-foreground">
-              Se for saldo ou chave, recarregue/corrija acima e use &quot;Testar chave&quot;.
-            </p>
-          </>
-        )}
-      </section>
+      <ListaFalhasIa falhas={estado.falhas} />
 
       {teste && (
         <p

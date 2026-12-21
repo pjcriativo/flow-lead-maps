@@ -14,6 +14,7 @@ import {
   type DadosDoAgente,
   type WaAgente,
 } from "@/lib/wa-agentes";
+import { WaFalhasProvedorIa } from "./WaFalhasProvedorIa";
 import { salvarScriptWa, type WaScriptCategoria } from "@/services/whatsapp";
 
 const DADOS_EXEMPLO: DadosDoAgente = {
@@ -55,6 +56,8 @@ export function WaAgentes({ roteiros }: { roteiros: ReactNode }) {
           </button>
         ))}
       </div>
+
+      <WaFalhasProvedorIa />
 
       {visao === "roteiros" ? (
         roteiros

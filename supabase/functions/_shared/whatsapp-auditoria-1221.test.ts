@@ -225,3 +225,51 @@ test("o aviso interno ao vendedor que volta como mensagem não vira descadastro 
   assert.equal(db.chamadas.length, 0);
   assert.equal(pedidoDeSaida("não quero mais receber"), true);
 });
+
+test("visão do usuário comum: nota de custo some; admin interno vê tudo", async () => {
+  const { filtrarNotasPorVisao, caminhosDeMidia } = await import("./wa-visao.ts");
+  const notas = [{ body: "[Custo IA] resposta US$ 0,0001" }, { body: "[Alerta ao vendedor] ok" }];
+  assert.equal(filtrarNotasPorVisao(notas, false).length, 1);
+  assert.equal(filtrarNotasPorVisao(notas, true).length, 2);
+  assert.deepEqual(
+    caminhosDeMidia([{ media_url: "o/c/in-1.jpg" }, { media_url: "https://x/y.jpg" }, { media_url: null }]),
+    ["o/c/in-1.jpg"],
+  );
+});
+
+test("mídia recebida é guardada no bucket e ligada à mensagem; sem arquivo, diz o motivo", async () => {
+  const { guardarMidiaRecebida } = await import("./wa-midia-recebida.ts");
+  const enviados: Array<{ caminho: string; tipo: string }> = [];
+  const atualizacoes: unknown[] = [];
+  const admin = {
+    storage: {
+      from: () => ({
+        upload: (caminho: string, _b: unknown, opts: { contentType: string }) => {
+          enviados.push({ caminho, tipo: opts.contentType });
+          return Promise.resolve({ error: null });
+        },
+      }),
+    },
+    from: () => ({
+      update: (d: unknown) => {
+        atualizacoes.push(d);
+        const p: Record<string, unknown> = {
+          then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok),
+        };
+        p.eq = () => p;
+        return p;
+      },
+    }),
+  };
+  const evento = { data: { Message: { imageMessage: { mimetype: "image/jpeg" }, base64: "QUJD" } } };
+  const ok = await guardarMidiaRecebida(admin, {
+    orgId: "o", conversaId: "c", mensagemId: "m", tipo: "image", evento,
+  });
+  assert.equal(ok.guardada, true);
+  assert.deepEqual(enviados, [{ caminho: "o/c/in-m.jpg", tipo: "image/jpeg" }]);
+  assert.deepEqual(atualizacoes, [{ media_url: "o/c/in-m.jpg" }]);
+  const sem = await guardarMidiaRecebida(admin, {
+    orgId: "o", conversaId: "c", mensagemId: "m", tipo: "audio", evento: {},
+  });
+  assert.equal(sem.guardada, false);
+});
