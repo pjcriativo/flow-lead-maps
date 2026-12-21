@@ -32,3 +32,11 @@ rodízio de chips intacto (nenhum arquivo de rodízio tocado, nenhum número exc
 - Agenda com lembretes (1 dia, 2 h, 20 min), prospecção semanal com worker, automação visual em nós, cadastro de serviços, módulo gringa: não existem no produto; cada um é uma rodada própria. Nada foi simulado.
 - Motor de automação: **continua desligado** (regra do Marcos: sem autorização de envio).
 - Prova de áudio/foto reais e teste 8: só com mensagem real do 4716.
+
+## Atualização (produção)
+- Edge publicadas: wa-ai-sdr, wa-conversations, wa-campaign-control, wa-send-worker, admin-acoes.
+- Migration 202612210001 (`wa_ia_falhas`) aplicada e registrada. O SDR grava as falhas do provedor e a
+  tela Admin → Agente do WhatsApp mostra "sem saldo / chave inválida / sobrecarga" das últimas 48 h.
+- Dado de teste: lead órfão duplicado do 4716 removido; contato de teste reautorizado (opt-out falso).
+- Banco confirmou os defeitos: "não tenho interesse" tinha sido gravado como opt-out; 10 mensagens de
+  1 contato; 3 campanhas "ativa" com fila vazia.

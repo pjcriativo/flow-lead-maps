@@ -609,12 +609,29 @@ Deno.serve(
             const cleanupOps = [
               admin.from("leads").update({ assigned_to: null }).eq("assigned_to", targetId),
               admin.from("notificacoes").update({ criado_por: null }).eq("criado_por", targetId),
-              admin.from("config_chaves").update({ atualizado_por: null }).eq("atualizado_por", targetId),
-              admin.from("config_chaves_auditoria").update({ alterado_por: null }).eq("alterado_por", targetId),
+              admin
+                .from("config_chaves")
+                .update({ atualizado_por: null })
+                .eq("atualizado_por", targetId),
+              admin
+                .from("config_chaves_auditoria")
+                .update({ alterado_por: null })
+                .eq("alterado_por", targetId),
               admin.from("apify_chaves").update({ criado_por: null }).eq("criado_por", targetId),
-              admin.from("apify_chaves_auditoria").update({ alterado_por: null }).eq("alterado_por", targetId),
-              admin.from("campanhas").update({ dispatch_released_by: null }).eq("dispatch_released_by", targetId),
-              admin.from("convites").delete().or(`de_user_id.eq.${targetId},para_user_id.eq.${targetId},por_user_id.eq.${targetId}`),
+              admin
+                .from("apify_chaves_auditoria")
+                .update({ alterado_por: null })
+                .eq("alterado_por", targetId),
+              admin
+                .from("campanhas")
+                .update({ dispatch_released_by: null })
+                .eq("dispatch_released_by", targetId),
+              admin
+                .from("convites")
+                .delete()
+                .or(
+                  `de_user_id.eq.${targetId},para_user_id.eq.${targetId},por_user_id.eq.${targetId}`,
+                ),
             ];
             await Promise.allSettled(cleanupOps);
 
@@ -1307,8 +1324,15 @@ Deno.serve(
           disponivel: !!cfg.chaves[p],
           ultimos4: finais.get(nome) ?? null,
         });
+        const { data: falhasRows } = await admin
+          .from("wa_ia_falhas")
+          .select("provedor,codigo,motivo,recuperado,criado_em")
+          .gte("criado_em", new Date(Date.now() - 48 * 3600_000).toISOString())
+          .order("criado_em", { ascending: false })
+          .limit(10);
         return json({
           ok: true,
+          falhas: falhasRows ?? [],
           provedor: cfg.provedor,
           modelo: cfg.modelo,
           modeloAudio: cfg.modeloAudio,

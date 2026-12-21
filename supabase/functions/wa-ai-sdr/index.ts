@@ -599,7 +599,27 @@ Deno.serve(
           ia,
         );
     if (recusaDireta) ia.provedor = "regra";
-    if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
+    if (ia.falhas.length) {
+      console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
+      // Registro para o admin interno (tela do Agente do WhatsApp): "provedor:http_400:motivo".
+      await admin
+        .from("wa_ia_falhas")
+        .insert(
+          ia.falhas.map((falha) => {
+            const [provedor, codigo, ...resto] = falha.split(":");
+            return {
+              org_id: orgId,
+              provedor,
+              codigo: codigo ?? null,
+              motivo: resto.join(":").slice(0, 160) || null,
+              recuperado: ia.provedor !== "frase_padrao",
+            };
+          }),
+        )
+        .then(({ error }: { error: { code?: string } | null }) => {
+          if (error) console.error("wa-ai-sdr falha não registrada", error.code);
+        });
+    }
     // Sem IA funcionando não se inventa resposta ao cliente (a frase de reserva prometia um
     // especialista que ninguém tinha acionado): o vendedor é avisado e assume.
     if (ia.provedor === "frase_padrao") {

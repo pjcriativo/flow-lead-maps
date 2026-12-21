@@ -13,7 +13,25 @@ type Estado = {
   openai: Chave;
   anthropic: Chave;
   teste: { ok: boolean; motivo: string; modelos: string[] } | null;
+  falhas?: Array<{
+    provedor: string;
+    codigo: string | null;
+    motivo: string | null;
+    recuperado: boolean;
+    criado_em: string;
+  }>;
 };
+
+/** Leitura simples do que o provedor respondeu: saldo, chave, sobrecarga. */
+function explicarFalha(f: NonNullable<Estado["falhas"]>[number]): string {
+  const motivo = `${f.codigo ?? ""} ${f.motivo ?? ""}`.toLowerCase();
+  if (/credit|balance|billing|quota|insufficient|http_402/.test(motivo))
+    return "sem saldo ou limite de uso atingido";
+  if (/http_401|invalid_api_key|authentication/.test(motivo)) return "chave inválida ou revogada";
+  if (/http_429|rate/.test(motivo)) return "limite de requisições";
+  if (/http_5\d\d|overload/.test(motivo)) return "provedor sobrecarregado";
+  return "erro do provedor";
+}
 
 const NOMES: Record<Provedor, string> = { openai: "OpenAI", anthropic: "Anthropic (Claude)" };
 const SUGESTOES: Record<Provedor, string[]> = {
@@ -202,6 +220,32 @@ export function SecaoAgenteWhatsapp() {
           chave da OpenAI).
         </span>
       </label>
+
+      {estado.falhas && estado.falhas.length > 0 && (
+        <div
+          role="alert"
+          className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+        >
+          <p className="font-semibold">
+            O provedor de IA falhou {estado.falhas.length}{" "}
+            {estado.falhas.length === 1 ? "vez" : "vezes"} nas últimas 48 horas.
+          </p>
+          <ul className="list-disc pl-5 text-xs">
+            {estado.falhas.map((f, i) => (
+              <li key={`${f.criado_em}-${i}`}>
+                {new Date(f.criado_em).toLocaleString("pt-BR")} ·{" "}
+                {NOMES[f.provedor as Provedor] ?? f.provedor}: {explicarFalha(f)}
+                {f.recuperado
+                  ? " (o atendimento seguiu pelo outro provedor)"
+                  : " (a conversa ficou para o vendedor)"}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            Se for saldo ou chave, recarregue/corrija acima e use &quot;Testar chave&quot;.
+          </p>
+        </div>
+      )}
 
       {teste && (
         <p
