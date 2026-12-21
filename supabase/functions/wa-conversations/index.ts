@@ -211,6 +211,8 @@ async function handleRequest(req: Request): Promise<Response> {
       selectedConversation = selectedResult.data;
       if (!selectedConversation) return json({ error: "Conversa não encontrada." }, 404);
     }
+    const { data: superAdmin } = await userClient.rpc("eh_super_admin");
+    const ehAdminInterno = superAdmin === true;
     const detail = selectedConversation ?? conversations?.[0] ?? null;
     const detailId = detail?.id ?? null;
     const [messagesResult, notesResult, eventsResult, tagsResult] = await Promise.all([
@@ -339,7 +341,11 @@ async function handleRequest(req: Request): Promise<Response> {
       instances,
       chips_ativos: chipsAtivos,
       messages: [...(messagesResult.data ?? [])].reverse(),
-      notes: notesResult.data ?? [],
+      // Custo, modelo e tokens da IA são da plataforma: só o admin interno enxerga a nota.
+      notes: (notesResult.data ?? []).filter(
+        (nota: { body?: string | null }) =>
+          ehAdminInterno || !String(nota.body ?? "").startsWith("[Custo IA]"),
+      ),
       events: eventsResult.data ?? [],
       tags: tagsResult.data ?? [],
       lead,

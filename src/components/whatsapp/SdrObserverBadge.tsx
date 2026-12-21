@@ -18,7 +18,9 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    // O servidor pausa a IA quando uma pessoa responde (tela ou aparelho): relê o estado de
+    // tempo em tempo para o aviso "humano assumiu" aparecer sem recarregar a página.
+    const carregar = async () => {
       try {
         const { data } = await supabase
           .from("wa_conversas")
@@ -46,9 +48,12 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
       } catch {
         if (active) setState(null);
       }
-    })();
+    };
+    void carregar();
+    const timer = setInterval(() => void carregar(), 6_000);
     return () => {
       active = false;
+      clearInterval(timer);
     };
   }, [conversaId]);
 
@@ -93,8 +98,8 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
       >
         <Bot className="h-3 w-3" />
         {state.aiPaused
-          ? "SDR Pausado (Humano assumiu)"
-          : `SDR Autônomo ativo · Modo Observador (${state.turns} turnos)`}
+          ? "IA pausada: atendimento humano (a IA não responde nesta conversa)"
+          : `IA atendendo esta conversa · ${state.turns} ${state.turns === 1 ? "resposta" : "respostas"}`}
       </span>
       <button
         type="button"

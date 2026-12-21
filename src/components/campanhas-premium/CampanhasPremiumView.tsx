@@ -27,6 +27,16 @@ import { SelecionarCampanhaModal } from "./SelecionarCampanhaModal";
 import { CampanhaConfiguracaoWizard } from "./CampanhaConfiguracaoWizard";
 import { AiWhatsAppCampaignDialog } from "./AiWhatsAppCampaignDialog";
 import { HelpTip } from "@/components/ui/help-tip";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export type CampanhasSubView = "central" | "estudio" | "gestao" | "resultados" | "templates";
 
@@ -271,16 +281,17 @@ export function CampanhasPremiumView({
     }
   };
 
-  // Excluir campanha
-  const handleDeleteCampanha = async (camp: CampanhaPremiumItem) => {
-    if (
-      !confirm(
-        `Deseja realmente excluir a campanha "${camp.name}"? Esta ação não pode ser desfeita.`,
-      )
-    ) {
-      return;
-    }
+  // Excluir campanha: confirmação dentro da ferramenta (o confirm() do navegador some em
+  // automações e não explica o que acontece com leads e listas).
+  const [campanhaParaExcluir, setCampanhaParaExcluir] = useState<CampanhaPremiumItem | null>(null);
+  const [excluindo, setExcluindo] = useState(false);
 
+  const handleDeleteCampanha = (camp: CampanhaPremiumItem) => setCampanhaParaExcluir(camp);
+
+  const confirmarExclusao = async () => {
+    const camp = campanhaParaExcluir;
+    if (!camp) return;
+    setExcluindo(true);
     try {
       if (campanhasReais.some((c) => c.id === camp.id)) {
         await excluirCampanha(camp.id);
@@ -290,9 +301,16 @@ export function CampanhasPremiumView({
         const next = campanhasList.find((c) => c.id !== camp.id) ?? null;
         setSelectedCampanha(next);
       }
-      toast.success("Campanha excluída com sucesso.");
+      toast.success("Campanha excluída. Seus leads e listas continuam salvos.");
+      setCampanhaParaExcluir(null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao excluir campanha");
+      toast.error(
+        e instanceof Error && e.message
+          ? `Não foi possível excluir a campanha: ${e.message}`
+          : "Não foi possível excluir a campanha.",
+      );
+    } finally {
+      setExcluindo(false);
     }
   };
 
@@ -654,6 +672,36 @@ export function CampanhasPremiumView({
           }}
         />
       )}
+
+      <AlertDialog
+        open={campanhaParaExcluir !== null}
+        onOpenChange={(aberto) => {
+          if (!aberto && !excluindo) setCampanhaParaExcluir(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir a campanha "{campanhaParaExcluir?.name}"?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Some só a campanha: o cadastro dela, as mensagens preparadas e o vínculo com os
+              contatos. Os leads e as listas NÃO são apagados e continuam disponíveis. Mensagens já
+              enviadas permanecem no histórico das conversas. Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={excluindo}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={excluindo}
+              onClick={(evento) => {
+                evento.preventDefault();
+                void confirmarExclusao();
+              }}
+            >
+              {excluindo ? "Excluindo…" : "Excluir campanha"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

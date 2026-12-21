@@ -155,7 +155,8 @@ test("12. Resultado de envio: o estado aparece NO CHAT, sem notificação flutua
   // O texto só é limpo na ramificação CONFIRMADA — nunca antes de o backend registrar o envio.
   const confirmado = envio.indexOf('desfecho.tipo === "confirmado"');
   const recusado = envio.indexOf('desfecho.tipo === "recusado"');
-  const limpeza = envio.indexOf('setTextoMensagem("")', confirmado);
+  // Limpa só o que foi enviado: o que a pessoa já digitou depois não se perde.
+  const limpeza = envio.indexOf("setTextoMensagem((atual)", confirmado);
   assert.ok(confirmado > 0 && limpeza > confirmado && limpeza < recusado);
   // Depois do envio atualiza só a conversa aberta, sem esperar e sem recarregar a lista inteira.
   assert.match(envio, /void carregarDetalhes\(conversaId\)/);
@@ -199,7 +200,9 @@ test("16. Pipeline e Status: dropdown de status [Lead] e dropdown azul [Prospec�
   assert.match(waConversas, /Status no CRM/);
   assert.match(waConversas, /alterarStatusComercial/);
   assert.match(waConversas, /bg-blue-600/); // azul aprovado para Pipeline Prospecção
-  assert.match(waConversas, /Prospecção/);
+  // Mesmos nomes de etapa do quadro do Pipeline.
+  assert.match(waConversas, /Novo Lead/);
+  assert.match(waConversas, /Não qualificado/);
   assert.match(waConversas, /Qualificação/);
 });
 

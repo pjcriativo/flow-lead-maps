@@ -225,6 +225,12 @@ function Dashboard() {
       selectSection("campanhas");
       setCampanhasSubView("estudio");
     } else if (isDashboardSection(secao)) selectSection(secao);
+    // Link interno do alerta ao vendedor: abre direto a conversa (exige login).
+    const conversa = params.get("conversa");
+    if (conversa && /^[0-9a-f-]{36}$/i.test(conversa)) {
+      selectSection("whatsapp");
+      sessionStorage.setItem("flow_abrir_conversa", conversa);
+    }
   }, [selectSection]);
 
   useEffect(() => {

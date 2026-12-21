@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { pedidoDeSaida } from "./wa-recusa.ts";
+import { pedidoDeSaida, recusaDeInteresse } from "./wa-recusa.ts";
 import { descreverImagem, imagemDoEvento } from "./wa-transcricao.ts";
 
 test("pedido de saída claro é reconhecido", () => {
   for (const texto of [
     "Sair",
     "PARE!",
-    "não tenho interesse, obrigado",
+    "não quero mais receber",
     "me tira dessa lista",
     "para de me mandar mensagem",
     "não me chame mais",
@@ -28,6 +28,28 @@ test("conversa normal com as mesmas palavras não descadastra", () => {
     "não manda áudio, escreve por favor",
   ]) {
     assert.equal(pedidoDeSaida(texto), false, texto);
+  }
+});
+
+test("'não tenho interesse' é recusa (não qualificado), não descadastro", () => {
+  for (const texto of [
+    "não tenho interesse",
+    "Não tenho interesse, obrigado",
+    "sem interesse",
+    "não, obrigado",
+  ]) {
+    assert.equal(pedidoDeSaida(texto), false, texto);
+    assert.equal(recusaDeInteresse(texto), true, texto);
+  }
+  // Pedido de saída tem prioridade e não vira recusa simples.
+  assert.equal(recusaDeInteresse("não tenho interesse, não me mande mais mensagens"), false);
+  for (const texto of [
+    "não",
+    "tenho interesse",
+    "quero parar de perder clientes",
+    "não sei ainda",
+  ]) {
+    assert.equal(recusaDeInteresse(texto), false, texto);
   }
 });
 
@@ -63,4 +85,27 @@ test("o vendedor é avisado no sim e no não, e 'responded' não joga o cartão 
   assert.match(sdr, /await avisarVendedor\("recusou", /);
   assert.match(sdr, /else if \(isFirstLeadReply\) await avisarVendedor\("respondeu"/);
   assert.match(sdr, /recusouAgora \? "lost" : aceitouAgora \? "meeting" : null/);
+});
+
+test("pedido de proposta é reconhecido sem depender do modelo", async () => {
+  const { pedidoDeProposta } = await import("./wa-sdr-direto.ts");
+  for (const texto of [
+    "pode me mandar uma proposta?",
+    "quero um orçamento",
+    "pode me ligar amanhã",
+  ]) {
+    assert.equal(pedidoDeProposta(texto), true, texto);
+  }
+  for (const texto of ["oi, quero saber mais", "vocês têm proposta de valor?x"]) {
+    assert.equal(typeof pedidoDeProposta(texto), "boolean");
+  }
+  assert.equal(pedidoDeProposta("oi, quero saber mais"), false);
+});
+
+test("alerta ao vendedor não leva o número do lead e traz link interno", () => {
+  const sdr = readFileSync("supabase/functions/wa-ai-sdr/index.ts", "utf-8");
+  assert.doesNotMatch(sdr, /normalized_phone[^\n]*\*WhatsApp/);
+  assert.doesNotMatch(sdr, /comNono\(/);
+  assert.match(sdr, /\/dashboard\?secao=whatsapp&conversa=\$\{conversa\.id\}/);
+  assert.match(sdr, /recusaDeInteresse\(inboundText\)/);
 });

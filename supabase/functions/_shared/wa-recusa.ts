@@ -1,16 +1,35 @@
-// Pedido de saída explícito. Só a mensagem que é um comando curto ou uma frase clara de recusa:
-// "quero parar de perder clientes" não é descadastro. Recusas sutis ficam com a IA (etapa "lost").
+// Dois assuntos que não se misturam:
+//  - descadastro (opt-out): a pessoa não quer mais receber mensagens. Marca o lead, tira dos
+//    disparos e a IA fica em silêncio.
+//  - recusa de interesse ("não tenho interesse"): lead não qualificado. A IA agradece e encerra,
+//    o vendedor é avisado e o cartão vai para "Não qualificado", mas o contato NÃO é descadastrado.
+// "quero parar de perder clientes" não é nenhum dos dois.
 const COMANDO = /^(sair|parar|pare|stop|remover|descadastrar|cancelar envio)$/;
 const FRASE =
-  /\b(nao tenho (mais )?interesse|sem interesse|descadastr\w+|nao quero (mais )?receber|(me )?(remova|remove|tira|tire) (o )?meu (numero|contato)|me (remova|remove|tira|tire) (da|dessa|desta) lista|(pare|parem|para) de (me )?(mandar|enviar|ligar|chamar)|nao (me )?(mande|manda|envie|envia|chame|chama) mais)\b/;
+  /\b(descadastr\w+|nao quero (mais )?receber|(me )?(remova|remove|tira|tire) (o )?meu (numero|contato)|me (remova|remove|tira|tire) (da|dessa|desta) lista|(pare|parem|para) de (me )?(mandar|enviar|ligar|chamar)|nao (me )?(mande|manda|envie|envia|chame|chama) mais)\b/;
+const RECUSA =
+  /(\bnao tenho (mais )?interesse|sem interesse|nao (me )?interessa|nao (quero|preciso) (disso|desse servico|do servico|no momento|agora)|^nao,? obrigad[oa]$)/;
 
-export function pedidoDeSaida(texto: string): boolean {
-  const limpo = texto
+function limpar(texto: string): string {
+  return texto
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/[^a-z0-9, ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function pedidoDeSaida(texto: string): boolean {
+  const limpo = limpar(texto).replace(/,/g, " ").replace(/\s+/g, " ");
   return COMANDO.test(limpo) || FRASE.test(limpo);
 }
+
+/** Recusou o serviço, mas sem pedir para ser removido da lista. Pedido de saída tem prioridade. */
+export function recusaDeInteresse(texto: string): boolean {
+  if (pedidoDeSaida(texto)) return false;
+  return RECUSA.test(limpar(texto));
+}
+
+export const DESPEDIDA_RECUSA =
+  "Tudo bem, obrigado pela atenção e pelo retorno! Se mudar de ideia, é só me chamar por aqui. Uma ótima semana!";

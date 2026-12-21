@@ -31,3 +31,15 @@ export function semPerguntas(resposta: string): string {
     .trim();
   return resto || RESPOSTA_SEM_PERGUNTA;
 }
+
+/** Pedido explícito de proposta, orçamento, reunião ou ligação: o vendedor é avisado mesmo que o
+ *  modelo não marque o pedido (o alerta não pode depender do humor do modelo). */
+export function pedidoDeProposta(texto: string): boolean {
+  const limpo = texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return /\b(proposta|orcamento|me (ligue|liga|liguem)|pode(m)? (me )?ligar|marcar (uma )?(reuniao|conversa|call)|agendar (uma )?(reuniao|conversa|call)|falar com (um|o) (vendedor|consultor|especialista|atendente))\b/.test(
+    limpo,
+  );
+}

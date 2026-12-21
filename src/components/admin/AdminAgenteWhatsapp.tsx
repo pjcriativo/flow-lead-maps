@@ -116,6 +116,13 @@ export function SecaoAgenteWhatsapp() {
           Vale só para o agente que conversa no WhatsApp. Não altera o CEO nem os outros agentes. A
           chave é guardada cifrada e nunca volta para o navegador.
         </p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          <strong>Quem usa esta configuração:</strong> os agentes de atendimento do WhatsApp (Ana,
+          Lucas, Sofia e os agentes das campanhas), para conversar, entender áudio e ler imagem.{" "}
+          <strong>Se o provedor falhar:</strong> o sistema tenta de novo em segundos; se continuar
+          fora, tenta o outro provedor (se tiver chave) e, sem nenhum, avisa o vendedor para assumir
+          a conversa. Saldo baixo só aparece ao testar a chave.
+        </p>
       </div>
 
       <label className="block space-y-1 text-sm font-medium">
@@ -191,7 +198,8 @@ export function SecaoAgenteWhatsapp() {
           onChange={(e) => setModeloAudio(e.target.value)}
         />
         <span className="block text-[11px] font-normal text-muted-foreground">
-          A transcrição de áudio ainda não está ligada no atendimento (em breve).
+          Áudio recebido do cliente é transcrito com este modelo antes de a IA responder (usa a
+          chave da OpenAI).
         </span>
       </label>
 

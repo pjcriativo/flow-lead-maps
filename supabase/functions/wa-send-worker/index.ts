@@ -737,5 +737,38 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Campanha cujos envios todos já saíram (ou falharam) não fica "em execução" para sempre.
+  try {
+    const { data: ativas } = await admin
+      .from("campanhas")
+      .select("id,org_id")
+      .eq("canal", "whatsapp")
+      .eq("status", "ativa")
+      .limit(50);
+    for (const camp of ativas ?? []) {
+      const { count: pendentes } = await admin
+        .from("wa_envios")
+        .select("id", { count: "exact", head: true })
+        .eq("campanha_id", camp.id)
+        .eq("org_id", camp.org_id)
+        .in("status", ["scheduled", "queued", "processing"]);
+      if (pendentes) continue;
+      const { count: total } = await admin
+        .from("wa_envios")
+        .select("id", { count: "exact", head: true })
+        .eq("campanha_id", camp.id)
+        .eq("org_id", camp.org_id);
+      if (!total) continue; // nunca preparou fila: continua como está
+      await admin
+        .from("campanhas")
+        .update({ status: "concluida" })
+        .eq("id", camp.id)
+        .eq("org_id", camp.org_id)
+        .eq("status", "ativa");
+    }
+  } catch (sweepError) {
+    console.error(JSON.stringify({ event: "campaign_sweep_failed", error: String(sweepError) }));
+  }
+
   return json({ ok: true, ...summary });
 });

@@ -14,10 +14,11 @@ import {
   parametrosDoModelo,
   type UsoTokens,
 } from "../_shared/ia-precos.ts";
-import { pedidoDeSaida } from "../_shared/wa-recusa.ts";
+import { DESPEDIDA_RECUSA, pedidoDeSaida, recusaDeInteresse } from "../_shared/wa-recusa.ts";
 import {
   MAX_PERGUNTAS,
   REGRAS_SDR_DIRETO,
+  pedidoDeProposta,
   perguntasFeitas,
   semPerguntas,
 } from "../_shared/wa-sdr-direto.ts";
@@ -29,11 +30,6 @@ type SdrResult = {
   reason: string;
   handoff_human?: boolean;
 };
-
-// Celular brasileiro salvo sem o 9 aparece completo para quem vai ligar.
-function comNono(telefone: string): string {
-  return telefone.replace(/^55(\d{2})([6-9]\d{7})$/, "55$19$2");
-}
 
 function sanitizeSnippet(text: string, max = 140): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -63,6 +59,19 @@ function parseJsonFromLlm(raw: string): SdrResult | null {
 }
 
 const ESPERA_MENSAGENS_MS = 8_000;
+
+// Provedor sobrecarregado (429/5xx) costuma voltar em segundos: tenta de novo antes de desistir
+// e de cair no outro provedor. Erro de conta (400/401/402/403) não se repete.
+async function fetchComRepeticao(url: string, init: RequestInit, esperasMs = [1500, 4000]) {
+  let resp = await fetch(url, init);
+  for (const espera of esperasMs) {
+    if (resp.status !== 429 && resp.status < 500) break;
+    await new Promise((resolve) => setTimeout(resolve, espera));
+    resp = await fetch(url, init);
+  }
+  return resp;
+}
+const URL_APP = "https://business.flowgenius.com.br";
 
 const PROMPT_PADRAO =
   "Você é um SDR Autônomo consultivo. Conduza toda a qualificação e negociação inicial de forma cordial e objetiva, respondendo dúvidas e avançando o lead para proposta ou reunião.";
@@ -109,7 +118,7 @@ Use "lost" somente quando a pessoa recusar o contato ou o serviço (um "não" re
   const tentarAnthropic = async (): Promise<SdrResult | null> => {
     if (anthropicKey) {
       try {
-        const resp = await fetch("https://api.anthropic.com/v1/messages", {
+        const resp = await fetchComRepeticao("https://api.anthropic.com/v1/messages", {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -149,7 +158,7 @@ Use "lost" somente quando a pessoa recusar o contato ou o serviço (um "não" re
     if (openaiKey) {
       try {
         const modelo = cfg.provedor === "openai" ? cfg.modelo : MODELOS_PADRAO.openai;
-        const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+        const resp = await fetchComRepeticao("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -342,7 +351,7 @@ Deno.serve(
     let isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
     // Aviso ao vendedor, registrado na conversa (enviado ou não).
     const avisarVendedor = async (
-      resultado: "respondeu" | "aceitou" | "recusou" | "sem_ia",
+      resultado: "respondeu" | "aceitou" | "recusou" | "descadastrou" | "sem_ia",
       motivo?: string,
     ) => {
       let situacao = "nenhum vendedor com WhatsApp de alerta configurado";
@@ -384,23 +393,29 @@ Deno.serve(
           situacao = "sem chip conectado para enviar";
 
           if (senderResolved?.token) {
-            const recusou = resultado === "recusou";
+            // Alerta é só aviso: o número do lead não sai do sistema. A conversa se assume
+            // pelo link interno (exige login) e continua no chip de prospecção.
+            const naoQualificado = resultado === "recusou" || resultado === "descadastrou";
+            const titulo =
+              resultado === "descadastrou"
+                ? "🚫 *Contato pediu para não receber mais mensagens*"
+                : resultado === "recusou"
+                  ? "🚫 *Contato disse não*"
+                  : resultado === "aceitou"
+                    ? "✅ *Pediu proposta: assuma a conversa*"
+                    : resultado === "sem_ia"
+                      ? "⚠️ *Lead respondeu e a IA não conseguiu atender: assuma a conversa*"
+                      : "🔔 *Lead respondeu*";
             const alertText = [
-              recusou
-                ? "🚫 *Contato disse não no WhatsApp*"
-                : resultado === "aceitou"
-                  ? "✅ *Pediu proposta ou atendimento: assuma a conversa*"
-                  : resultado === "sem_ia"
-                    ? "⚠️ *Lead respondeu e a IA não conseguiu atender: assuma a conversa*"
-                    : "🔔 *Lead respondeu no WhatsApp!*",
+              `*[Alerta do vendedor]* ${titulo}`,
               `• *Empresa:* ${lead?.business_name ?? conversa.contact_name ?? "Contato"}`,
-              `• *WhatsApp:* ${comNono(String(conversa.normalized_phone ?? ""))}`,
+              campanha?.nome ? `• *Campanha:* ${campanha.nome}` : null,
               inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
               motivo ? `• *Resumo:* ${sanitizeSnippet(motivo, 160)}` : null,
               lead?.id
-                ? `• *Pipeline:* ${recusou ? "Não qualificado" : resultado === "aceitou" ? "Negociação" : "Qualificação"}`
+                ? `• *Pipeline:* ${naoQualificado ? "Não qualificado" : resultado === "aceitou" ? "Negociação" : "Qualificação"}`
                 : null,
-              `• *Abrir:* https://business.flowgenius.com.br/dashboard`,
+              `• *Abrir no sistema:* ${URL_APP}/dashboard?secao=whatsapp&conversa=${conversa.id}`,
             ]
               .filter(Boolean)
               .join("\n");
@@ -447,7 +462,7 @@ Deno.serve(
         .update({ ai_paused: true, updated_at: new Date().toISOString() })
         .eq("id", conversa.id)
         .eq("org_id", orgId);
-      await avisarVendedor("recusou", "Pediu para não receber mais mensagens.");
+      await avisarVendedor("descadastrou", "Pediu para não receber mais mensagens.");
       return json({ ok: true, action: "opt_out" }, 200, req);
     }
 
@@ -495,8 +510,11 @@ Deno.serve(
       });
     }
 
+    // "Não tenho interesse": agradece e encerra, sem chamar o modelo e sem descadastrar.
+    const recusaDireta = Boolean(inboundText) && recusaDeInteresse(inboundText);
+
     const maxTurns = Number(campanha?.ai_max_turns ?? 6) || 6;
-    if ((conversa.ai_turns_count ?? 0) >= maxTurns) {
+    if (!recusaDireta && (conversa.ai_turns_count ?? 0) >= maxTurns) {
       await admin
         .from("wa_conversas")
         .update({ ai_paused: true, updated_at: new Date().toISOString() })
@@ -560,19 +578,27 @@ Deno.serve(
       .eq("conversa_id", conversa.id)
       .eq("org_id", orgId)
       .like("body", "[Alerta ao vendedor] aceitou%")
+      .gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString())
       .limit(1);
     const jaAceitou = (aceites?.length ?? 0) > 0;
-    const decision = await generateSdrReply(
-      admin,
-      {
-        systemPrompt: jaAceitou
-          ? `${systemPrompt}\nO vendedor já foi avisado do pedido desta pessoa. Responda só o que ela perguntar, sem repetir a confirmação.`
-          : systemPrompt,
-        leadContext,
-        history,
-      },
-      ia,
-    );
+    const decision: SdrResult = recusaDireta
+      ? {
+          reply: DESPEDIDA_RECUSA,
+          stage: "lost",
+          reason: `Disse que não tem interesse: "${sanitizeSnippet(inboundText, 100)}"`,
+        }
+      : await generateSdrReply(
+          admin,
+          {
+            systemPrompt: jaAceitou
+              ? `${systemPrompt}\nO vendedor já foi avisado do pedido desta pessoa. Responda só o que ela perguntar, sem repetir a confirmação.`
+              : systemPrompt,
+            leadContext,
+            history,
+          },
+          ia,
+        );
+    if (recusaDireta) ia.provedor = "regra";
     if (ia.falhas.length) console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
     // Sem IA funcionando não se inventa resposta ao cliente (a frase de reserva prometia um
     // especialista que ninguém tinha acionado): o vendedor é avisado e assume.
@@ -585,10 +611,15 @@ Deno.serve(
         .like("body", "[Alerta ao vendedor] sem_ia%")
         .limit(1);
       if (!avisos?.length) {
-        await avisarVendedor(
-          "sem_ia",
-          `IA indisponível (${ia.falhas.join(", ") || "sem chave de IA configurada"})`,
-        );
+        // Provedor e código de erro só para o admin interno (nota "[Custo IA]" é filtrada para o
+        // cliente); o vendedor recebe um aviso em linguagem simples.
+        await admin.from("wa_conversa_notas").insert({
+          org_id: orgId,
+          conversa_id: conversa.id,
+          author_id: null,
+          body: `[Custo IA] falha dos provedores: ${ia.falhas.join(", ") || "sem chave de IA configurada"}`,
+        });
+        await avisarVendedor("sem_ia", "A IA ficou indisponível por um momento.");
       }
       return json({ ok: true, action: "ia_indisponivel", ia }, 200, req);
     }
@@ -602,6 +633,7 @@ Deno.serve(
       ia.provedor !== "frase_padrao" &&
       decision.stage !== "lost" &&
       (Boolean(decision.handoff_human) ||
+        pedidoDeProposta(inboundText) ||
         decision.stage === "meeting" ||
         decision.stage === "proposta_enviada");
     // Nada foi enviado ainda como proposta: o aceite vai para Negociação.

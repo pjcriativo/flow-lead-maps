@@ -102,8 +102,15 @@ type FiltroConversa =
   | "concluidas";
 export type StatusComercial =
   "Lead" | "Em qualificação" | "Proposta" | "Negociação" | "Cliente" | "Perdido";
+// Mesmos nomes e mesmo mapa do quadro do Pipeline (pipeline-premium-data.ts).
 export type PipelineEtapa =
-  "Prospecção" | "Qualificação" | "Proposta" | "Negociação" | "Fechamento";
+  | "Novo Lead"
+  | "Em Contato"
+  | "Qualificação"
+  | "Proposta"
+  | "Negociação"
+  | "Fechado"
+  | "Não qualificado";
 
 export interface AnexoMsg {
   tipo: "pdf" | "imagem" | "documento" | "audio";
@@ -311,15 +318,13 @@ function crmStatusFromLead(status: unknown): StatusComercial {
 }
 
 function pipelineFromLead(status: unknown): PipelineEtapa {
-  if (status === "won") return "Fechamento";
+  if (status === "won") return "Fechado";
+  if (status === "lost") return "Não qualificado";
   if (status === "proposta_enviada") return "Proposta";
-  if (status === "responded" || status === "meeting" || status === "lost") {
-    return "Negociação";
-  }
-  if (status === "contacted" || status === "enriched" || status === "nurture") {
-    return "Qualificação";
-  }
-  return "Prospecção";
+  if (status === "responded" || status === "meeting") return "Negociação";
+  if (status === "enriched" || status === "nurture") return "Qualificação";
+  if (status === "contacted") return "Em Contato";
+  return "Novo Lead";
 }
 
 export function WaConversas() {
@@ -506,7 +511,7 @@ export function WaConversas() {
                     ? "em_atendimento"
                     : "nao_atribuida",
           statusComercial: "Lead",
-          pipelineEtapa: "Prospecção",
+          pipelineEtapa: "Novo Lead",
           responsavel: { nome: "Equipe", avatar: "" },
           tags: [],
           email: "",
@@ -867,7 +872,12 @@ export function WaConversas() {
         // Só limpa o texto depois que o backend CONFIRMOU o registro e o envio. A confirmação
         // aparece no próprio balão (1 check); entrega e leitura chegam depois pelo WhatsApp.
         operacaoEnvioRef.current = null;
-        setTextoMensagem("");
+        // Quem digitou a próxima mensagem enquanto esta saía não perde o começo dela: só tira
+        // o que acabou de ser enviado.
+        setTextoMensagem((atual) => {
+          const corrente = atual.trim();
+          return corrente.startsWith(texto) ? corrente.slice(texto.length).trimStart() : atual;
+        });
         atualizarLocal(
           desfecho.resultado.status === "read"
             ? "lido"
@@ -933,7 +943,7 @@ export function WaConversas() {
       setContatos((prev) =>
         prev.map((c) =>
           c.id === contatoAtivo.id
-            ? { ...c, leadId, statusComercial: "Cliente", pipelineEtapa: "Fechamento" }
+            ? { ...c, leadId, statusComercial: "Cliente", pipelineEtapa: "Fechado" }
             : c,
         ),
       );
@@ -1145,7 +1155,7 @@ export function WaConversas() {
     }
     const statusMap: Record<StatusComercial, string> = {
       Lead: "new",
-      "Em qualificação": "contacted",
+      "Em qualificação": "enriched",
       Proposta: "proposta_enviada",
       Negociação: "responded",
       Cliente: "won",
@@ -1169,11 +1179,13 @@ export function WaConversas() {
       return;
     }
     const statusMap: Record<PipelineEtapa, string> = {
-      Prospecção: "new",
-      Qualificação: "contacted",
+      "Novo Lead": "new",
+      "Em Contato": "contacted",
+      Qualificação: "enriched",
       Proposta: "proposta_enviada",
-      Negociação: "responded",
-      Fechamento: "won",
+      Negociação: "meeting",
+      Fechado: "won",
+      "Não qualificado": "lost",
     };
     if (!(await atualizarLeadCrm(contatoAtivo.leadId, { status: statusMap[novaEtapa] }))) {
       toast.error("Não foi possível atualizar o pipeline.");
@@ -2297,11 +2309,13 @@ export function WaConversas() {
                       onChange={(e) => alterarPipelineEtapa(e.target.value as PipelineEtapa)}
                       className="rounded-lg border border-blue-500/40 bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white focus:outline-none shadow-sm"
                     >
-                      <option value="Prospecção">Prospecção</option>
+                      <option value="Novo Lead">Novo Lead</option>
+                      <option value="Em Contato">Em Contato</option>
                       <option value="Qualificação">Qualificação</option>
                       <option value="Proposta">Proposta</option>
                       <option value="Negociação">Negociação</option>
-                      <option value="Fechamento">Fechamento</option>
+                      <option value="Fechado">Fechado</option>
+                      <option value="Não qualificado">Não qualificado</option>
                     </select>
                   </div>
 

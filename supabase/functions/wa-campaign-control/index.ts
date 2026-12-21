@@ -127,7 +127,7 @@ Deno.serve(async (req) => {
           .eq("org_id", context.orgId),
         admin
           .from("wa_mensagens")
-          .select("campanha_id,lead_id")
+          .select("campanha_id,lead_id,conversa_id,numero")
           .eq("org_id", context.orgId)
           .eq("direcao", "in")
           .not("campanha_id", "is", null),
@@ -142,11 +142,28 @@ Deno.serve(async (req) => {
         counts[delivery.status] = (counts[delivery.status] ?? 0) + 1;
         byCampaign.set(delivery.campanha_id, counts);
       }
+      // Resposta = contato que respondeu (uma vez), não cada mensagem: três mensagens de uma
+      // pessoa a um disparo não podem virar "300%".
+      const contatoDaResposta = (r: {
+        lead_id?: string | null;
+        conversa_id?: string | null;
+        numero?: string | null;
+      }) => r.conversa_id ?? r.lead_id ?? r.numero ?? null;
+      const respondentesPorCampanha = new Map<string, Set<string>>();
       for (const response of responses ?? []) {
         if (!response.campanha_id) continue;
-        const counts = byCampaign.get(response.campanha_id) ?? {};
-        counts.responses = (counts.responses ?? 0) + 1;
-        byCampaign.set(response.campanha_id, counts);
+        const contato = contatoDaResposta(response);
+        if (!contato) continue;
+        const conjunto = respondentesPorCampanha.get(response.campanha_id) ?? new Set<string>();
+        conjunto.add(contato);
+        respondentesPorCampanha.set(response.campanha_id, conjunto);
+      }
+      let totalRespondentes = 0;
+      for (const [campanhaId, conjunto] of respondentesPorCampanha) {
+        const counts = byCampaign.get(campanhaId) ?? {};
+        counts.responses = conjunto.size;
+        byCampaign.set(campanhaId, counts);
+        totalRespondentes += conjunto.size;
       }
       const acceptedStatuses = new Set(["accepted", "sent", "delivered", "read"]);
       const sent = (deliveries ?? []).filter((item) => acceptedStatuses.has(item.status)).length;
@@ -183,7 +200,7 @@ Deno.serve(async (req) => {
             delivered,
             failed,
             uncertain,
-            responses: (responses ?? []).length,
+            responses: totalRespondentes,
             replied_leads: new Set((responses ?? []).map((r) => r.lead_id).filter(Boolean)).size,
             paused,
           },
