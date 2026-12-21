@@ -173,9 +173,13 @@ test("Prompt 57 Exclusão: Tratamento de respostas de sucesso, bloqueio, erro de
   assert.match(orgRes.mensagensAviso[0], /último administrador/);
 });
 
-test("Prompt 57 Backend: admin-acoes protege super admins, limpa FKs não-cascateadas e usa Auth deleteUser + auditoria", () => {
-  assert.equal(edgeSrc.includes("propria_conta"), true);
-  assert.equal(edgeSrc.includes("conta_protegida"), true);
-  assert.equal(edgeSrc.includes("admin.auth.admin.deleteUser"), true);
+test("Prompt 57 Backend: admin-acoes delega para RPC transacional com limpeza dinâmica de FKs e auditoria", () => {
+  assert.equal(edgeSrc.includes("admin_delete_pending_users"), true);
   assert.equal(edgeSrc.includes("admin_user_deleted"), true);
+  const sqlSrc = fs.readFileSync(
+    path.join(ROOT, "supabase/migrations/202612210001_superadmin_full_user_delete.sql"),
+    "utf8",
+  );
+  assert.equal(sqlSrc.includes("pg_constraint"), true);
+  assert.equal(sqlSrc.includes("delete from auth.users"), true);
 });

@@ -420,197 +420,25 @@ Deno.serve(
           return json({ ok: false, reason: "usuarios_invalidos" }, 400);
         }
 
-        const allowWithData = isForced || b.allow_with_data === true;
-
-        if (isForced) {
-          const { data: alvoConfirm } = await admin
-            .from("profiles")
-            .select("email")
-            .eq("id", userIds[0])
-            .maybeSingle();
-          if (!alvoConfirm) return json({ ok: false, reason: "usuario_nao_encontrado" });
-          if (
-            String(b.confirmar_email || "")
-              .trim()
-              .toLowerCase() !== String(alvoConfirm.email ?? "").toLowerCase()
-          ) {
-            return json({ ok: false, reason: "confirmacao_invalida" });
-          }
-        }
-
-        let deletedCount = 0;
-        let blockedCount = 0;
-        let failedCount = 0;
-        const results: Array<Record<string, unknown>> = [];
-
-        for (const targetId of userIds) {
-          try {
-            const { data: alvo } = await admin
-              .from("profiles")
-              .select("id, email, is_super_admin, acesso_liberado")
-              .eq("id", targetId)
-              .maybeSingle();
-
-            if (!alvo) {
-              blockedCount++;
-              results.push({
-                user_id: targetId,
-                status: "blocked",
-                reason: "usuario_nao_encontrado",
-              });
-              continue;
-            }
-
-            if (targetId === userData.user.id) {
-              blockedCount++;
-              results.push({
-                user_id: targetId,
-                email: alvo.email,
-                status: "blocked",
-                reason: "propria_conta",
-              });
-              continue;
-            }
-
-            if (alvo.is_super_admin === true) {
-              blockedCount++;
-              results.push({
-                user_id: targetId,
-                email: alvo.email,
-                status: "blocked",
-                reason: "conta_protegida",
-              });
-              continue;
-            }
-
-            // Super Admin tem permissão total para excluir usuário, histórico, campanhas e org solo.
-            const { data: ownedOrgs } = await admin
-              .from("orgs")
-              .select("id")
-              .eq("dono_user_id", targetId);
-            const ownedOrgIds = (ownedOrgs ?? []).map((o: { id: string }) => o.id);
-
-            const soloOrgIds: string[] = [];
-            for (const orgId of ownedOrgIds) {
-              const { count: otherMembers } = await admin
-                .from("memberships")
-                .select("id", { count: "exact", head: true })
-                .eq("org_id", orgId)
-                .neq("user_id", targetId);
-              if ((otherMembers ?? 0) === 0) {
-                soloOrgIds.push(orgId);
-              }
-            }
-
-            // Limpeza segura de referências e dados do usuário (preservando orgs com outros membros)
-            const cleanupOps = [
-              admin.from("leads").update({ assigned_to: null }).eq("assigned_to", targetId),
-              admin.from("notificacoes").update({ criado_por: null }).eq("criado_por", targetId),
-              admin
-                .from("config_chaves")
-                .update({ atualizado_por: null })
-                .eq("atualizado_por", targetId),
-              admin
-                .from("config_chaves_auditoria")
-                .update({ alterado_por: null })
-                .eq("alterado_por", targetId),
-              admin.from("apify_chaves").update({ criado_por: null }).eq("criado_por", targetId),
-              admin
-                .from("apify_chaves_auditoria")
-                .update({ alterado_por: null })
-                .eq("alterado_por", targetId),
-              admin
-                .from("campanhas")
-                .update({ dispatch_released_by: null })
-                .eq("dispatch_released_by", targetId),
-              admin
-                .from("convites")
-                .delete()
-                .or(
-                  `de_user_id.eq.${targetId},para_user_id.eq.${targetId},por_user_id.eq.${targetId}`,
-                ),
-              admin.from("wa_instancias").delete().eq("user_id", targetId),
-              admin.from("campanhas").delete().eq("user_id", targetId),
-              admin.from("leads").delete().eq("user_id", targetId),
-              admin.from("redes_buscas").delete().eq("user_id", targetId),
-              admin.from("sites_publicados").delete().eq("user_id", targetId),
-              admin.from("api_consumption_logs").delete().eq("user_id", targetId),
-            ];
-            await Promise.allSettled(cleanupOps);
-
-            if (soloOrgIds.length > 0) {
-              await Promise.allSettled([
-                admin.from("wa_instancias").delete().in("org_id", soloOrgIds),
-                admin.from("campanhas").delete().in("org_id", soloOrgIds),
-                admin.from("leads").delete().in("org_id", soloOrgIds),
-                admin.from("redes_buscas").delete().in("org_id", soloOrgIds),
-                admin.from("sites_publicados").delete().in("org_id", soloOrgIds),
-                admin.from("api_consumption_logs").delete().in("org_id", soloOrgIds),
-              ]);
-              await admin.from("orgs").delete().in("id", soloOrgIds);
-            }
-
-            const { error: authErr } = await admin.auth.admin.deleteUser(targetId);
-            if (authErr) {
-              failedCount++;
-              results.push({
-                user_id: targetId,
-                email: alvo.email,
-                status: "failed",
-                reason: "falha_deletar",
-                detail: authErr.message,
-              });
-              continue;
-            }
-
-            console.log(
-              JSON.stringify({
-                event: "admin_user_deleted",
-                actor_id: userData.user.id,
-                target_user_id: targetId,
-                target_email: alvo.email,
-                allow_with_data: allowWithData,
-                timestamp: new Date().toISOString(),
-              }),
-            );
-
-            deletedCount++;
-            results.push({
-              user_id: targetId,
-              email: alvo.email,
-              status: "deleted",
-            });
-          } catch (err) {
-            failedCount++;
-            results.push({
-              user_id: targetId,
-              status: "failed",
-              reason: "falha_deletar",
-              detail: err instanceof Error ? err.message : String(err),
-            });
-          }
-        }
-
-        if (isForced) {
-          const single = results[0] ?? {};
-          if (single.status === "deleted") {
-            return json({ ok: true, status: "deleted", user_id: userIds[0], email: single.email });
-          }
-          return json({
-            ok: false,
-            reason: single.reason ?? "falha_deletar",
-            detalhe: single.detail,
-            email: single.email,
-          });
-        }
-
-        return json({
-          ok: failedCount === 0,
-          deleted: deletedCount,
-          blocked: blockedCount,
-          failed: failedCount,
-          results,
+        const { data, error } = await admin.rpc("admin_delete_pending_users", {
+          p_actor_id: userData.user.id,
+          p_user_ids: userIds,
         });
+        if (error) {
+          return json({ ok: false, reason: "falha_deletar", detalhe: error.message }, 500);
+        }
+
+        console.log(
+          JSON.stringify({
+            event: "admin_user_deleted",
+            actor_id: userData.user.id,
+            target_user_ids: userIds,
+            result: data,
+            timestamp: new Date().toISOString(),
+          }),
+        );
+
+        return json(data);
       }
 
       // Senha do cliente pelo admin: (a) define uma senha nova/temporária ou (b) gera um link de
@@ -1235,7 +1063,7 @@ Deno.serve(
           disponivel: !!cfg.chaves[p],
           ultimos4: finais.get(nome) ?? null,
         });
-        const { data: falhasRows } = await admin
+        const { data: falhasRows, error: falhasErro } = await admin
           .from("wa_ia_falhas")
           .select("provedor,codigo,motivo,recuperado,criado_em")
           .gte("criado_em", new Date(Date.now() - 48 * 3600_000).toISOString())
@@ -1243,7 +1071,8 @@ Deno.serve(
           .limit(10);
         return json({
           ok: true,
-          falhas: falhasRows ?? [],
+          // null = tabela ilegível (não confundir com "nenhuma falha").
+          falhas: falhasErro ? null : (falhasRows ?? []),
           provedor: cfg.provedor,
           modelo: cfg.modelo,
           modeloAudio: cfg.modeloAudio,

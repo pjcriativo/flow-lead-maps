@@ -1,6 +1,7 @@
 -- Concede permissão total ao Super Admin para excluir usuários elegíveis
--- (incluindo contas liberadas ou com histórico: leads, campanhas, buscas, consumo, instâncias e org solo),
--- limpando referências não-cascateadas sem afetar dados de outros usuários.
+-- (incluindo contas liberadas ou com histórico), limpando dinamicamente todas as
+-- referências não-cascateadas para solo_org_ids e auth.users/profiles sem afetar
+-- organizações com outros membros.
 create or replace function public.admin_delete_pending_users(
   p_actor_id uuid,
   p_user_ids uuid[]
@@ -14,6 +15,7 @@ declare
   target_id uuid;
   target_profile public.profiles%rowtype;
   solo_org_ids uuid[];
+  fk record;
   deleted_count integer := 0;
   blocked_count integer := 0;
   failed_count integer := 0;
@@ -73,47 +75,42 @@ begin
           where m.org_id = o.id and m.user_id <> target_id
         );
 
-      if to_regclass('public.leads') is not null then
-        update public.leads set assigned_to = null where assigned_to = target_id;
-        delete from public.leads where user_id = target_id;
-      end if;
-      if to_regclass('public.notificacoes') is not null then
-        update public.notificacoes set criado_por = null where criado_por = target_id;
-      end if;
-      if to_regclass('public.config_chaves') is not null then
-        update public.config_chaves set atualizado_por = null where atualizado_por = target_id;
-      end if;
-      if to_regclass('public.config_chaves_auditoria') is not null then
-        update public.config_chaves_auditoria set alterado_por = null where alterado_por = target_id;
-      end if;
-      if to_regclass('public.apify_chaves') is not null then
-        update public.apify_chaves set criado_por = null where criado_por = target_id;
-      end if;
-      if to_regclass('public.apify_chaves_auditoria') is not null then
-        update public.apify_chaves_auditoria set alterado_por = null where alterado_por = target_id;
-      end if;
-      if to_regclass('public.campanhas') is not null then
-        update public.campanhas set dispatch_released_by = null where dispatch_released_by = target_id;
-        delete from public.campanhas where user_id = target_id;
-      end if;
-      if to_regclass('public.convites') is not null then
-        execute 'delete from public.convites where de_user_id = $1 or para_user_id = $1 or por_user_id = $1' using target_id;
-      end if;
-
-      delete from public.wa_instancias where user_id = target_id;
-      delete from public.redes_buscas where user_id = target_id;
-      delete from public.sites_publicados where user_id = target_id;
-      delete from public.api_consumption_logs where user_id = target_id;
-
+      -- 1) Limpa todas as tabelas que referenciam public.orgs sem CASCADE para as orgs solo
       if solo_org_ids is not null and array_length(solo_org_ids, 1) > 0 then
-        delete from public.wa_instancias where org_id = any(solo_org_ids);
-        delete from public.campanhas where org_id = any(solo_org_ids);
-        delete from public.leads where org_id = any(solo_org_ids);
-        delete from public.redes_buscas where org_id = any(solo_org_ids);
-        delete from public.sites_publicados where org_id = any(solo_org_ids);
-        delete from public.api_consumption_logs where org_id = any(solo_org_ids);
+        for fk in
+          select c.conrelid::regclass as tabela, a.attname as coluna
+          from pg_constraint c
+          join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+          where c.contype = 'f'
+            and c.confrelid = 'public.orgs'::regclass
+            and c.confdeltype not in ('c', 'n')
+            and c.conrelid <> 'public.orgs'::regclass
+        loop
+          execute format('delete from %s where %I = any($1)', fk.tabela, fk.coluna)
+            using solo_org_ids;
+        end loop;
+
         delete from public.orgs where id = any(solo_org_ids);
       end if;
+
+      -- 2) Limpa/desvincula todas as FKs não-cascateadas para auth.users e public.profiles
+      for fk in
+        select c.conrelid::regclass as tabela, a.attname as coluna, a.attnotnull as obrigatorio
+        from pg_constraint c
+        join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+        where c.contype = 'f'
+          and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
+          and c.confdeltype not in ('c', 'n')
+          and c.conrelid not in ('auth.users'::regclass, 'public.profiles'::regclass)
+      loop
+        if fk.obrigatorio then
+          execute format('delete from %s where %I = $1', fk.tabela, fk.coluna)
+            using target_id;
+        else
+          execute format('update %s set %I = null where %I = $1', fk.tabela, fk.coluna, fk.coluna)
+            using target_id;
+        end if;
+      end loop;
 
       delete from auth.users where id = target_id;
       if not found then
