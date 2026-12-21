@@ -37,6 +37,19 @@ import {
   LogOut,
   User,
   CheckCircle2,
+  Settings2,
+  ImageIcon,
+  Mail,
+  KeyRound,
+  Bot,
+  Target,
+  FileCode2,
+  Wrench,
+  Puzzle,
+  Languages,
+  Share2,
+  Menu,
+  X,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -62,7 +75,7 @@ import { AdminUserOperations } from "./AdminUserOperations";
 import { AdminPlanos } from "./AdminPlanos";
 import { AdminTickets } from "./AdminTickets";
 import { AdminRelatorios } from "./AdminRelatorios";
-import { AdminConfiguracoes, AdminProfile } from "./AdminConfiguracoes";
+import { AdminConfiguracoes, AdminProfile, type SecaoConfig } from "./AdminConfiguracoes";
 import { AdminNotificacoes } from "./AdminNotificacoes";
 import { AdminCms } from "./AdminCms";
 import { AdminPagamentos } from "./AdminPagamentos";
@@ -96,12 +109,51 @@ type TelaAdmin =
   | "ia-consumo"
   | "ia-logs";
 
+type SubItemConfig = {
+  rotulo: string;
+  secao: SecaoConfig;
+  Icon: typeof Settings2;
+  emBreve?: boolean;
+};
+
+const CONFIG_SISTEMA_SUBITENS: SubItemConfig[] = [
+  { rotulo: "Configurações básicas", secao: "basicas", Icon: Settings2 },
+  { rotulo: "Logotipo e Favicon", secao: "logo", Icon: ImageIcon },
+  { rotulo: "E-mail e Notificação", secao: "email", Icon: Mail },
+  { rotulo: "Chaves e integrações", secao: "chaves", Icon: KeyRound },
+  { rotulo: "Agente do WhatsApp", secao: "agente-wa", Icon: Bot },
+  { rotulo: "SEO", secao: "seo", Icon: Target },
+  { rotulo: "Política de LGPD", secao: "lgpd", Icon: ShieldCheck },
+  { rotulo: "CSS personalizado", secao: "css", Icon: FileCode2 },
+  { rotulo: "Manutenção", secao: "manutencao", Icon: Wrench },
+  { rotulo: "Plugins", secao: "plugins", Icon: Puzzle, emBreve: true },
+  { rotulo: "Linguagem", secao: "idioma", Icon: Languages },
+  { rotulo: "Credenciais sociais", secao: "sociais", Icon: Share2, emBreve: true },
+];
+
+const SECOES_VALIDAS = new Set<SecaoConfig>(CONFIG_SISTEMA_SUBITENS.map((s) => s.secao));
+
+function parseSecaoUrl(): SecaoConfig {
+  if (typeof window !== "undefined") {
+    const s = new URLSearchParams(window.location.search).get("secao") as SecaoConfig | null;
+    if (s && SECOES_VALIDAS.has(s)) return s;
+  }
+  return "basicas";
+}
+
+type FilhoNav = {
+  rotulo: string;
+  tela: TelaAdmin;
+  secao?: SecaoConfig;
+  subItensConfig?: SubItemConfig[];
+};
+
 type ItemNav = {
   rotulo: string;
   Icon: typeof LayoutDashboard;
   tela?: TelaAdmin;
   emBreve?: boolean;
-  filhos?: { rotulo: string; tela: TelaAdmin }[];
+  filhos?: FilhoNav[];
 };
 
 // Navegação Super Admin conforme layout aprovado
@@ -154,12 +206,18 @@ const NAV: ItemNav[] = [
   {
     rotulo: "Integrações",
     Icon: PlugZap,
-    filhos: [{ rotulo: "Chaves & Webhooks", tela: "configuracoes" }],
+    filhos: [{ rotulo: "Chaves & Webhooks", tela: "configuracoes", secao: "chaves" }],
   },
   {
     rotulo: "Configurações Gerais",
     Icon: Settings,
-    filhos: [{ rotulo: "Configurações do Sistema", tela: "configuracoes" }],
+    filhos: [
+      {
+        rotulo: "Configurações do Sistema",
+        tela: "configuracoes",
+        subItensConfig: CONFIG_SISTEMA_SUBITENS,
+      },
+    ],
   },
   { rotulo: "Planos e Assinaturas", Icon: Tag, tela: "plans" },
   {
@@ -191,162 +249,285 @@ function EmBreve({ className }: { className?: string }) {
   );
 }
 
-function Sidebar({ tela, onNavegar }: { tela: TelaAdmin; onNavegar: (t: TelaAdmin) => void }) {
-  // grupo aberto: começa aberto o grupo que contém a tela atual (padrão Inteligência Artificial)
-  const grupoDaTela = NAV.find((n) => n.filhos?.some((f) => f.tela === tela))?.rotulo ?? null;
-  const [aberto, setAberto] = useState<string | null>(grupoDaTela || "Inteligência Artificial");
+function Sidebar({
+  tela,
+  secaoConfig,
+  onNavegar,
+  mobileAberto,
+  onFecharMobile,
+}: {
+  tela: TelaAdmin;
+  secaoConfig: SecaoConfig;
+  onNavegar: (t: TelaAdmin, secao?: SecaoConfig) => void;
+  mobileAberto?: boolean;
+  onFecharMobile?: () => void;
+}) {
+  // grupo aberto: começa aberto o grupo que contém a tela atual
+  const grupoDaTela =
+    tela === "configuracoes"
+      ? "Configurações Gerais"
+      : (NAV.find((n) => n.filhos?.some((f) => f.tela === tela))?.rotulo ?? null);
+  const [aberto, setAberto] = useState<string | null>(grupoDaTela || "Configurações Gerais");
+  const [subConfigAberto, setSubConfigAberto] = useState<boolean>(tela === "configuracoes");
+
+  useEffect(() => {
+    if (tela === "configuracoes") {
+      setAberto("Configurações Gerais");
+      setSubConfigAberto(true);
+    }
+  }, [tela]);
+
+  const navegar = (t: TelaAdmin, secao?: SecaoConfig) => {
+    onNavegar(t, secao);
+    onFecharMobile?.();
+  };
 
   return (
-    <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col border-r border-[#1E222A] bg-[#0B0C0E] text-slate-300">
-      {/* Top Logo & SUPER ADMIN Tag */}
-      <div className="flex h-16 shrink-0 flex-col justify-center border-b border-[#1E222A] px-5">
-        <div className="flex items-center gap-2.5">
-          <FlowLeadsLogo variant="dark" className="h-6" iconOnly={true} />
-          <span className="font-bold text-base text-white tracking-tight">Flow Business</span>
+    <>
+      {mobileAberto && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs lg:hidden"
+          onClick={onFecharMobile}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col border-r border-[#1E222A] bg-[#0B0C0E] text-slate-300 transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:translate-x-0",
+          mobileAberto ? "translate-x-0" : "-translate-x-full",
+        )}
+      >
+        {/* Top Logo & SUPER ADMIN Tag */}
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#1E222A] px-5">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <FlowLeadsLogo variant="dark" className="h-6" iconOnly={true} />
+              <span className="font-bold text-base text-white tracking-tight">Flow Business</span>
+            </div>
+            <div className="mt-1">
+              <span className="inline-block bg-[#F97316] text-black text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded">
+                SUPER ADMIN
+              </span>
+            </div>
+          </div>
+          {onFecharMobile && (
+            <button
+              type="button"
+              onClick={onFecharMobile}
+              aria-label="Fechar menu"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#14161C] hover:text-white lg:hidden"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
-        <div className="mt-1">
-          <span className="inline-block bg-[#F97316] text-black text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded">
-            SUPER ADMIN
-          </span>
-        </div>
-      </div>
 
-      {/* Menu List */}
-      <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Navegação Super Admin">
-        {NAV.map((item) => {
-          const { rotulo, Icon, tela: destino, emBreve, filhos } = item;
-          // 1) item simples navegável
-          if (destino) {
-            const estaAtivo = tela === destino;
-            return (
-              <button
-                key={rotulo}
-                type="button"
-                aria-current={estaAtivo ? "page" : undefined}
-                onClick={() => onNavegar(destino)}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors",
-                  estaAtivo
-                    ? "border-l-2 border-[#F97316] bg-[#F97316]/10 text-white font-semibold"
-                    : "text-slate-400 hover:bg-[#14161C] hover:text-white",
-                )}
-              >
-                <Icon className={cn("h-4 w-4", estaAtivo ? "text-[#F97316]" : "text-slate-400")} />
-                {rotulo}
-              </button>
-            );
-          }
-          // 2) grupo com sub-itens (expansível)
-          if (filhos) {
-            const estaAberto = aberto === rotulo;
-            const filhoAtivo = filhos.some((f) => f.tela === tela);
-            return (
-              <div key={rotulo}>
+        {/* Menu List */}
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Navegação Super Admin">
+          {NAV.map((item) => {
+            const { rotulo, Icon, tela: destino, emBreve, filhos } = item;
+            // 1) item simples navegável
+            if (destino) {
+              const estaAtivo = tela === destino;
+              return (
                 <button
+                  key={rotulo}
                   type="button"
-                  aria-expanded={estaAberto}
-                  onClick={() => setAberto(estaAberto ? null : rotulo)}
+                  aria-current={estaAtivo ? "page" : undefined}
+                  onClick={() => navegar(destino)}
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors",
-                    filhoAtivo
-                      ? "text-white font-semibold"
+                    estaAtivo
+                      ? "border-l-2 border-[#F97316] bg-[#F97316]/10 text-white font-semibold"
                       : "text-slate-400 hover:bg-[#14161C] hover:text-white",
                   )}
                 >
-                  <Icon className={cn("h-4 w-4", filhoAtivo ? "text-[#F97316]" : "text-slate-400")} />
+                  <Icon className={cn("h-4 w-4", estaAtivo ? "text-[#F97316]" : "text-slate-400")} />
                   {rotulo}
-                  {estaAberto ? (
-                    <ChevronDown className="ml-auto h-3.5 w-3.5 text-slate-400" />
-                  ) : (
-                    <ChevronRight className="ml-auto h-3.5 w-3.5 text-slate-500" />
-                  )}
                 </button>
-                {estaAberto && (
-                  <div className="mt-1 space-y-0.5 pl-3">
-                    {filhos.map((f) => {
-                      const ativo = tela === f.tela;
-                      return (
-                        <button
-                          key={f.tela}
-                          type="button"
-                          aria-current={ativo ? "page" : undefined}
-                          onClick={() => onNavegar(f.tela)}
-                          className={cn(
-                            "flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-xs transition-colors",
-                            ativo
-                              ? "border-l-2 border-[#F97316] bg-[#F97316]/15 font-semibold text-white"
-                              : "text-slate-400 hover:bg-[#14161C] hover:text-white",
-                          )}
-                        >
-                          <span
+              );
+            }
+            // 2) grupo com sub-itens (expansível)
+            if (filhos) {
+              const estaAberto = aberto === rotulo;
+              const filhoAtivo = filhos.some((f) => f.tela === tela);
+              return (
+                <div key={rotulo}>
+                  <button
+                    type="button"
+                    aria-expanded={estaAberto}
+                    onClick={() => setAberto(estaAberto ? null : rotulo)}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors",
+                      filhoAtivo
+                        ? "text-white font-semibold"
+                        : "text-slate-400 hover:bg-[#14161C] hover:text-white",
+                    )}
+                  >
+                    <Icon className={cn("h-4 w-4", filhoAtivo ? "text-[#F97316]" : "text-slate-400")} />
+                    {rotulo}
+                    {estaAberto ? (
+                      <ChevronDown className="ml-auto h-3.5 w-3.5 text-slate-400" />
+                    ) : (
+                      <ChevronRight className="ml-auto h-3.5 w-3.5 text-slate-500" />
+                    )}
+                  </button>
+                  {estaAberto && (
+                    <div className="mt-1 space-y-0.5 pl-3">
+                      {filhos.map((f) => {
+                        if (f.subItensConfig) {
+                          const configAtiva = tela === "configuracoes";
+                          return (
+                            <div key={f.rotulo}>
+                              <button
+                                type="button"
+                                aria-expanded={subConfigAberto}
+                                onClick={() => setSubConfigAberto((prev) => !prev)}
+                                className={cn(
+                                  "flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors",
+                                  configAtiva
+                                    ? "font-semibold text-[#F97316]"
+                                    : "text-slate-400 hover:bg-[#14161C] hover:text-white",
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "h-1.5 w-1.5 rounded-full shrink-0",
+                                    configAtiva ? "bg-[#F97316]" : "bg-slate-600",
+                                  )}
+                                />
+                                <span className="truncate">{f.rotulo}</span>
+                                {subConfigAberto ? (
+                                  <ChevronDown className="ml-auto h-3 w-3 shrink-0 text-slate-400" />
+                                ) : (
+                                  <ChevronRight className="ml-auto h-3 w-3 shrink-0 text-slate-500" />
+                                )}
+                              </button>
+                              {subConfigAberto && (
+                                <div className="mt-1 space-y-0.5 border-l border-[#1E222A] pl-2.5 ml-2">
+                                  {f.subItensConfig.map((sub) => {
+                                    const subAtivo = configAtiva && secaoConfig === sub.secao;
+                                    const SubIcon = sub.Icon;
+                                    return (
+                                      <button
+                                        key={sub.secao}
+                                        type="button"
+                                        aria-current={subAtivo ? "page" : undefined}
+                                        onClick={() => navegar("configuracoes", sub.secao)}
+                                        className={cn(
+                                          "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[11px] transition-colors",
+                                          subAtivo
+                                            ? "border-l-2 border-[#F97316] bg-[#F97316]/15 font-semibold text-white"
+                                            : "text-slate-400 hover:bg-[#14161C] hover:text-white",
+                                        )}
+                                      >
+                                        <SubIcon
+                                          className={cn(
+                                            "h-3.5 w-3.5 shrink-0",
+                                            subAtivo ? "text-[#F97316]" : "text-slate-500",
+                                          )}
+                                        />
+                                        <span className="flex-1 truncate">{sub.rotulo}</span>
+                                        {sub.emBreve && (
+                                          <span className="rounded border border-[#F97316]/40 bg-[#F97316]/10 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wider text-[#F97316]">
+                                            BREVE
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+
+                        const ativo =
+                          tela === f.tela &&
+                          (!f.secao || secaoConfig === f.secao);
+                        return (
+                          <button
+                            key={f.rotulo}
+                            type="button"
+                            aria-current={ativo ? "page" : undefined}
+                            onClick={() => navegar(f.tela, f.secao)}
                             className={cn(
-                              "h-1.5 w-1.5 rounded-full shrink-0",
-                              ativo ? "bg-[#F97316]" : "bg-slate-600",
+                              "flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-xs transition-colors",
+                              ativo
+                                ? "border-l-2 border-[#F97316] bg-[#F97316]/15 font-semibold text-white"
+                                : "text-slate-400 hover:bg-[#14161C] hover:text-white",
                             )}
-                          />
-                          {f.rotulo}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                          >
+                            <span
+                              className={cn(
+                                "h-1.5 w-1.5 rounded-full shrink-0",
+                                ativo ? "bg-[#F97316]" : "bg-slate-600",
+                              )}
+                            />
+                            {f.rotulo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+            // 3) sem base ainda
+            return (
+              <div
+                key={rotulo}
+                aria-disabled="true"
+                className="flex cursor-not-allowed items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-slate-500"
+              >
+                <Icon className="h-4 w-4" />
+                {rotulo}
+                <EmBreve className="ml-auto" />
               </div>
             );
-          }
-          // 3) sem base ainda
-          return (
-            <div
-              key={rotulo}
-              aria-disabled="true"
-              className="flex cursor-not-allowed items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-slate-500"
+          })}
+        </nav>
+
+        {/* Card Inferior: Plano Atual Enterprise */}
+        <div className="shrink-0 border-t border-[#1E222A] bg-[#0E1015] p-3 space-y-3">
+          <div className="rounded-xl border border-white/10 bg-[#14161C] p-3 text-left">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">
+                Plano Atual
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F97316]/20 px-2 py-0.5 text-[10px] font-bold text-[#F97316]">
+                ∞
+              </span>
+            </div>
+            <p className="mt-1 font-bold text-sm text-white">Enterprise</p>
+            <div className="mt-2.5 space-y-1.5 text-[11px] text-slate-300">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-3 w-3 text-emerald-400 shrink-0" />
+                <span>Organizações ilimitadas</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Users className="h-3 w-3 text-emerald-400 shrink-0" />
+                <span>Usuários ilimitados</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3 w-3 text-emerald-400 shrink-0" />
+                <span>Acesso a todos os recursos</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between px-1">
+            <Link
+              to="/dashboard"
+              className="flex items-center gap-2 text-xs text-slate-400 hover:text-white transition-colors"
             >
-              <Icon className="h-4 w-4" />
-              {rotulo}
-              <EmBreve className="ml-auto" />
-            </div>
-          );
-        })}
-      </nav>
-
-      {/* Card Inferior: Plano Atual Enterprise */}
-      <div className="shrink-0 border-t border-[#1E222A] bg-[#0E1015] p-3 space-y-3">
-        <div className="rounded-xl border border-white/10 bg-[#14161C] p-3 text-left">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">
-              Plano Atual
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#F97316]/20 px-2 py-0.5 text-[10px] font-bold text-[#F97316]">
-              ∞
-            </span>
-          </div>
-          <p className="mt-1 font-bold text-sm text-white">Enterprise</p>
-          <div className="mt-2.5 space-y-1.5 text-[11px] text-slate-300">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="h-3 w-3 text-emerald-400 shrink-0" />
-              <span>Organizações ilimitadas</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Users className="h-3 w-3 text-emerald-400 shrink-0" />
-              <span>Usuários ilimitados</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <ShieldCheck className="h-3 w-3 text-emerald-400 shrink-0" />
-              <span>Acesso a todos os recursos</span>
-            </div>
+              <ArrowLeft className="h-3.5 w-3.5" /> Voltar ao app
+            </Link>
+            <p className="text-[10px] uppercase tracking-wider text-slate-500">v1.0</p>
           </div>
         </div>
-
-        <div className="flex items-center justify-between px-1">
-          <Link
-            to="/dashboard"
-            className="flex items-center gap-2 text-xs text-slate-400 hover:text-white transition-colors"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Voltar ao app
-          </Link>
-          <p className="text-[10px] uppercase tracking-wider text-slate-500">v1.0</p>
-        </div>
-      </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 
@@ -360,10 +541,12 @@ function Topbar({
   email,
   perfil,
   onNavegar,
+  onAbrirMenuMobile,
 }: {
   email: string;
   perfil: PerfilTopo;
-  onNavegar: (t: TelaAdmin) => void;
+  onNavegar: (t: TelaAdmin, secao?: SecaoConfig) => void;
+  onAbrirMenuMobile?: () => void;
 }) {
   const [menuAberto, setMenuAberto] = useState(false);
 
@@ -379,7 +562,17 @@ function Topbar({
   const nomeExibicao = perfil.nome || "Marcos Gonçalves";
 
   return (
-    <header className="flex h-16 items-center gap-4 border-b border-[#1E222A] bg-[#0E1015] px-6">
+    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-[#1E222A] bg-[#0E1015] px-4 sm:px-6">
+      {onAbrirMenuMobile && (
+        <button
+          type="button"
+          onClick={onAbrirMenuMobile}
+          aria-label="Abrir menu lateral"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#232732] bg-[#14161D] text-slate-300 hover:text-white lg:hidden"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+      )}
       <div className="relative max-w-md flex-1">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input
@@ -624,6 +817,8 @@ export function AdminPanel({ email }: { email: string }) {
     }
     return "dashboard";
   });
+  const [secaoConfig, setSecaoConfig] = useState<SecaoConfig>(parseSecaoUrl);
+  const [menuMobileAberto, setMenuMobileAberto] = useState(false);
   const [perfilTopo, setPerfilTopo] = useState<PerfilTopo>({ nome: "", avatarUrl: "" });
 
   const recarregar = () =>
@@ -667,20 +862,30 @@ export function AdminPanel({ email }: { email: string }) {
   const usuarios = painel?.usuarios ?? [];
   const snapshot = painel?.snapshot ?? null;
 
-  const handleNavegar = (novaTela: TelaAdmin) => {
+  const handleNavegar = (novaTela: TelaAdmin, novaSecao?: SecaoConfig) => {
     setTela(novaTela);
+    if (novaSecao) {
+      setSecaoConfig(novaSecao);
+    }
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.set("tela", novaTela);
+      if (novaSecao) {
+        url.searchParams.set("secao", novaSecao);
+      } else if (novaTela !== "configuracoes") {
+        url.searchParams.delete("secao");
+      }
       window.history.pushState({}, "", url.toString());
     }
   };
 
   useEffect(() => {
     const onPop = () => {
-      const p = new URLSearchParams(window.location.search).get("tela");
+      const params = new URLSearchParams(window.location.search);
+      const p = params.get("tela");
       if (p) setTela(p as TelaAdmin);
       else setTela("dashboard");
+      setSecaoConfig(parseSecaoUrl());
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -689,10 +894,21 @@ export function AdminPanel({ email }: { email: string }) {
   if (tela !== "dashboard") {
     return (
       <div className="flex h-screen w-full overflow-hidden bg-[#0B0C0E] text-slate-100">
-        <Sidebar tela={tela} onNavegar={handleNavegar} />
+        <Sidebar
+          tela={tela}
+          secaoConfig={secaoConfig}
+          onNavegar={handleNavegar}
+          mobileAberto={menuMobileAberto}
+          onFecharMobile={() => setMenuMobileAberto(false)}
+        />
         <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden bg-[#0B0C0E]">
-          <Topbar email={email} perfil={perfilTopo} onNavegar={handleNavegar} />
-          <main className="w-full flex-1 overflow-y-auto space-y-5 p-6 bg-[#0B0C0E]">
+          <Topbar
+            email={email}
+            perfil={perfilTopo}
+            onNavegar={handleNavegar}
+            onAbrirMenuMobile={() => setMenuMobileAberto(true)}
+          />
+          <main className="w-full flex-1 overflow-y-auto space-y-5 p-4 sm:p-6 bg-[#0B0C0E]">
             {erro && (
               <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
                 Falha ao carregar: {erro}
@@ -728,7 +944,15 @@ export function AdminPanel({ email }: { email: string }) {
                 }
               />
             )}
-            {tela === "configuracoes" && <AdminConfiguracoes />}
+            {tela === "configuracoes" && (
+              <AdminConfiguracoes
+                secaoAtiva={secaoConfig}
+                onMudarSecao={(s) => handleNavegar("configuracoes", s)}
+                onIrParaIaProvedores={
+                  IA_CENTRAL_HABILITADA ? () => handleNavegar("ia-provedores") : undefined
+                }
+              />
+            )}
             {tela === "notificacoes" && <AdminNotificacoes />}
             {tela === "cms" && <AdminCms />}
             {tela === "pagamentos" && <AdminPagamentos />}
@@ -811,9 +1035,20 @@ export function AdminPanel({ email }: { email: string }) {
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
-      <Sidebar tela={tela} onNavegar={handleNavegar} />
+      <Sidebar
+        tela={tela}
+        secaoConfig={secaoConfig}
+        onNavegar={handleNavegar}
+        mobileAberto={menuMobileAberto}
+        onFecharMobile={() => setMenuMobileAberto(false)}
+      />
       <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
-        <Topbar email={email} perfil={perfilTopo} onNavegar={handleNavegar} />
+        <Topbar
+          email={email}
+          perfil={perfilTopo}
+          onNavegar={handleNavegar}
+          onAbrirMenuMobile={() => setMenuMobileAberto(true)}
+        />
         <main className="w-full flex-1 overflow-y-auto space-y-5 p-6">
           <div className="rounded-xl border border-border bg-card p-5 text-center shadow-[var(--shadow-card)]">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gold">
