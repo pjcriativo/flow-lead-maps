@@ -35,6 +35,8 @@ export function pedidoDeSaida(texto: string): boolean {
 
 /** Recusou o serviço, mas sem pedir para ser removido da lista. Pedido de saída tem prioridade. */
 export function recusaDeInteresse(texto: string): boolean {
+  // "[Imagem] descrição" é o que o sistema leu de uma foto, não a fala da pessoa.
+  if (/^\s*\[imagem\]/i.test(texto)) return false;
   if (ehAvisoInterno(texto) || pedidoDeSaida(texto)) return false;
   return RECUSA.test(limpar(texto));
 }

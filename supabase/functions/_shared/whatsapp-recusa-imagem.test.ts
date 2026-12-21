@@ -109,3 +109,27 @@ test("alerta ao vendedor não leva o número do lead e traz link interno", () =>
   assert.match(sdr, /\/dashboard\?secao=whatsapp&conversa=\$\{conversa\.id\}/);
   assert.match(sdr, /recusaDeInteresse\(inboundText\)/);
 });
+
+test("foto lida não vira recusa nem pergunta de preço; continuação não transfere", async () => {
+  const { ehDescricaoDeImagem, continuacaoDeConversa, exigeAtendimentoHumano } = await import(
+    "./wa-sdr-direto.ts"
+  );
+  const foto = "[Imagem] Print do site da Clínica Sorriso, sem interesse aparente, quanto custa?";
+  assert.equal(ehDescricaoDeImagem(foto), true);
+  assert.equal(recusaDeInteresse(foto), false);
+  assert.equal(ehDescricaoDeImagem("não tenho interesse"), false);
+  for (const texto of [
+    "faz sentido sim, e qual seria o próximo passo?",
+    "como funciona?",
+    "pode ser",
+    "sim",
+  ]) {
+    assert.equal(continuacaoDeConversa(texto), true, texto);
+  }
+  assert.equal(continuacaoDeConversa("quanto custa?"), false);
+  assert.equal(exigeAtendimentoHumano("quanto custa?"), true);
+  assert.equal(continuacaoDeConversa("vocês atendem clínicas em Recife com CNPJ de outro estado?"), false);
+  const sdr = readFileSync("supabase/functions/wa-ai-sdr/index.ts", "utf-8");
+  assert.match(sdr, /!continuacaoDeConversa\(inboundText\)/);
+  assert.match(sdr, /ehDescricaoDeImagem\(inboundText\) && decision\.stage === "lost"/);
+});

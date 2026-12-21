@@ -72,3 +72,22 @@ export function exigeAtendimentoHumano(texto: string): boolean {
 export function marcaDaCampanha(campanhaId: string | null | undefined): string {
   return `[camp:${campanhaId ?? "sem"}]`;
 }
+
+/** Mensagem que o sistema montou a partir de foto ou áudio: "[Imagem] descrição". É a descrição do
+ *  que a pessoa enviou, não uma fala dela; não vale como recusa, descadastro ou pergunta de preço. */
+export function ehDescricaoDeImagem(texto: string): boolean {
+  return /^\s*\[imagem\]/i.test(texto);
+}
+
+/** Continuação natural da conversa ("faz sentido sim, qual o próximo passo?", "e agora?", "ok,
+ *  pode ser"): a IA responde com o contexto que já tem; não é caso para transferir ao vendedor. */
+export function continuacaoDeConversa(texto: string): boolean {
+  const limpo = semAcento(texto).replace(/[^a-z0-9? ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!limpo || perguntaDePreco(limpo)) return false;
+  return (
+    /\b(proximo passo|proximos passos|como (funciona|seria|fazemos|faco|comecamos|prosseguimos)|e agora|o que (precisa|preciso|falta|vem agora)|faz sentido|pode ser|vamos (la|nessa|seguir|em frente)|quero seguir|tenho interesse)\b/.test(
+      limpo,
+    ) ||
+    (limpo.split(" ").length <= 4 && /\b(sim|ok|combinado|beleza|entendi|certo)\b/.test(limpo))
+  );
+}

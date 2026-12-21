@@ -34,6 +34,8 @@ import {
 import {
   MAX_PERGUNTAS,
   REGRAS_SDR_DIRETO,
+  continuacaoDeConversa,
+  ehDescricaoDeImagem,
   exigeAtendimentoHumano,
   marcaDaCampanha,
   pedidoDeProposta,
@@ -139,10 +141,10 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
   "stage": "responded" | "enriched" | "proposta_enviada" | "meeting" | "lost",
   "reason": "motivo curto da classificação para o Kanban",
   "handoff_human": true ou false (true se o lead pediu ligação, reunião, proposta ou atendimento humano),
-  "transferir_humano": true ou false (true SOMENTE se a pessoa fez pergunta específica que o roteiro não cobre, pediu preço/valor ou algo que só uma pessoa resolve. NÃO use para pedido de proposta, ligação ou reunião; nesses casos confirme normalmente),
+  "transferir_humano": true ou false (true SOMENTE se a pessoa fez pergunta específica que o roteiro não cobre, pediu preço/valor ou algo que só uma pessoa resolve. NÃO use para pedido de proposta, ligação ou reunião (confirme normalmente), nem para pergunta comum sobre o serviço, "qual o próximo passo", "como funciona", concordância ou continuação da conversa: nesses casos RESPONDA você mesmo, usando o histórico),
   "horario_escolhido": "AAAA-MM-DD HH:MM (horário de Brasília) de UM dos horários livres informados acima, só quando a pessoa escolheu claramente um deles; senão null"
 }
-Use "lost" somente quando a pessoa recusar o contato ou o serviço (um "não" respondendo a uma pergunta de qualificação não é recusa). Na recusa, apenas agradeça e encerre.`;
+Use "lost" somente quando a pessoa recusar o contato ou o serviço com palavras dela (um "não" respondendo a uma pergunta de qualificação não é recusa). Uma linha "[Imagem] ..." é a descrição de uma foto que a pessoa enviou, nunca uma recusa: agradeça, comente o que for útil e siga a conversa. Na recusa, apenas agradeça e encerre.`;
 
   const tentarAnthropic = async (): Promise<SdrResult | null> => {
     if (anthropicKey) {
@@ -776,7 +778,7 @@ Deno.serve(
           reason: "Cliente cancelou a reunião",
         };
       }
-    } else if (exigeAtendimentoHumano(inboundText)) {
+    } else if (!ehDescricaoDeImagem(inboundText) && exigeAtendimentoHumano(inboundText)) {
       return await transferirEmSilencio(
         `Pergunta de preço/valor: "${sanitizeSnippet(inboundText, 100)}"`,
       );
@@ -876,6 +878,8 @@ Deno.serve(
     if (
       !decisaoFixa &&
       decision.transferir_humano &&
+      !continuacaoDeConversa(inboundText) &&
+      !ehDescricaoDeImagem(inboundText) &&
       !pedidoDeProposta(inboundText) &&
       !emConversaDeAgenda
     ) {
@@ -940,6 +944,10 @@ Deno.serve(
     }
 
     // "responded" mantém o cartão em Qualificação; só aceite ou recusa o move.
+    // Foto lida pelo sistema nunca encerra o contato: só palavras da própria pessoa.
+    if (ehDescricaoDeImagem(inboundText) && decision.stage === "lost" && !decisaoFixa) {
+      decision.stage = "responded";
+    }
     const recusouAgora = decision.stage === "lost" && lead?.status !== "lost";
     // Aceite: pediu proposta, ligação, reunião ou atendimento. A frase de reserva não conta.
     // Reunião marcada pelo SDR tem alerta próprio ("agendou"); cancelamento também.
