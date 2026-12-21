@@ -14,7 +14,12 @@ import {
   parametrosDoModelo,
   type UsoTokens,
 } from "../_shared/ia-precos.ts";
-import { DESPEDIDA_RECUSA, pedidoDeSaida, recusaDeInteresse } from "../_shared/wa-recusa.ts";
+import {
+  DESPEDIDA_RECUSA,
+  ehAvisoInterno,
+  pedidoDeSaida,
+  recusaDeInteresse,
+} from "../_shared/wa-recusa.ts";
 import {
   MAX_PERGUNTAS,
   REGRAS_SDR_DIRETO,
@@ -338,6 +343,11 @@ Deno.serve(
           .eq("org_id", orgId)
           .maybeSingle()
       : { data: null };
+
+    // Aviso do próprio sistema que voltou como mensagem recebida: não é fala de cliente.
+    if (ehAvisoInterno(inboundText)) {
+      return json({ ok: true, skipped: "aviso_interno" }, 200, req);
+    }
 
     if (lead?.whatsapp_opt_out) {
       await admin

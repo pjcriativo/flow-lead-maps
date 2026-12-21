@@ -209,3 +209,19 @@ test("pedido de proposta repetido não gera nova confirmação nem novo alerta",
   assert.match(bloco, /proposta_repetida_sem_resposta/);
   assert.doesNotMatch(bloco, /enviarTextoInstancia|avisarVendedor/);
 });
+
+test("o aviso interno ao vendedor que volta como mensagem não vira descadastro nem recusa", async () => {
+  const { ehAvisoInterno, pedidoDeSaida, recusaDeInteresse } = await import("./wa-recusa.ts");
+  const aviso =
+    '*[Alerta do vendedor]* 🚫 *Contato disse não* • *Resposta:* "não quero mais receber" • *Resumo:* não tenho interesse';
+  assert.equal(ehAvisoInterno(aviso), true);
+  assert.equal(pedidoDeSaida(aviso), false);
+  assert.equal(recusaDeInteresse(aviso), false);
+  const db = bancoFalso();
+  assert.equal(
+    await registrarPedidoDeSaida(db, { orgId: "o", conversaId: "c", leadId: "l", texto: aviso }),
+    false,
+  );
+  assert.equal(db.chamadas.length, 0);
+  assert.equal(pedidoDeSaida("não quero mais receber"), true);
+});

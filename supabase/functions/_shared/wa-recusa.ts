@@ -20,14 +20,22 @@ function limpar(texto: string): string {
     .trim();
 }
 
+/** Aviso interno que o próprio sistema mandou ao vendedor. Quando o número do vendedor também é
+ * um contato (caso do teste de 21/12: alerta caiu no 4716), o aviso volta como mensagem recebida e
+ * cita a resposta do lead ("não quero mais receber"). Nunca é fala de cliente. */
+export function ehAvisoInterno(texto: string): boolean {
+  return /^\W{0,6}\[Alerta do vendedor\]/i.test(texto.trim());
+}
+
 export function pedidoDeSaida(texto: string): boolean {
+  if (ehAvisoInterno(texto)) return false;
   const limpo = limpar(texto).replace(/,/g, " ").replace(/\s+/g, " ");
   return COMANDO.test(limpo) || FRASE.test(limpo);
 }
 
 /** Recusou o serviço, mas sem pedir para ser removido da lista. Pedido de saída tem prioridade. */
 export function recusaDeInteresse(texto: string): boolean {
-  if (pedidoDeSaida(texto)) return false;
+  if (ehAvisoInterno(texto) || pedidoDeSaida(texto)) return false;
   return RECUSA.test(limpar(texto));
 }
 
