@@ -170,3 +170,8 @@ verify_jwt = false
 # Backend-only: executor das automações WhatsApp. Protegido por CRON_SECRET/WA_WORKER_SECRET.
 # Execução real depende de 3 travas (regra, organização e plataforma); nunca envia WhatsApp.
 verify_jwt = false
+
+[functions.agenda-lembretes]
+# Worker dos lembretes da agenda interna (server-to-server): exige CRON_SECRET/WA_WORKER_SECRET ou service_role.
+# O cron NÃO está ligado: ver supabase/ops/agenda_lembretes_cron.sql (envio só com ordem do Marcos).
+verify_jwt = false

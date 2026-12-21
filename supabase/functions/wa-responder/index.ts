@@ -349,12 +349,23 @@ async function handleRequest(req: Request): Promise<Response> {
   // Quando o vendedor humano envia uma mensagem manual, pausa automaticamente o SDR Autônomo
   // (Modo Observador -> Assumir Conversa).
   if (finalStatus === "sent") {
-    await admin
+    const agora = new Date().toISOString();
+    const { data: pausadas } = await admin
       .from("wa_conversas")
-      .update({ ai_paused: true, updated_at: new Date().toISOString() })
+      .update({ ai_paused: true, atendimento_humano_desde: agora, updated_at: agora })
       .eq("id", conversation.id)
       .eq("org_id", context.orgId)
-      .eq("ai_enabled", true);
+      .eq("ai_enabled", true)
+      .eq("ai_paused", false)
+      .select("id");
+    if (pausadas?.length) {
+      await admin.from("wa_conversa_notas").insert({
+        org_id: context.orgId,
+        conversa_id: conversation.id,
+        author_id: null,
+        body: "[Atendimento] O vendedor respondeu pelo sistema: a IA parou de responder. Para devolver, use \"Devolver para a IA\".",
+      });
+    }
   }
   return resultado(
     { id: reservation.message_id, status: finalStatus, externo_id: providerMessageId },

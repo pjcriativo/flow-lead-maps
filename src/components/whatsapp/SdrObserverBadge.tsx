@@ -59,29 +59,31 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
 
   if (!state?.aiEnabled) return null;
 
-  const togglePause = async () => {
+  const alternar = async () => {
     setBusy(true);
     try {
       const org = await getActiveOrganizationContext();
-      const nextPaused = !state.aiPaused;
-      const { data: ok, error } = await supabase.rpc(
-        "wa_set_conversation_ai_paused" as never,
-        {
-          p_org: org.orgId,
-          p_conversa_id: conversaId,
-          p_paused: nextPaused,
-        } as never,
-      );
-      if (error || !ok)
-        throw error ?? new Error("Não foi possível atualizar o SDR nesta conversa.");
-      setState((prev) => (prev ? { ...prev, aiPaused: nextPaused } : null));
+      const assumir = !state.aiPaused;
+      // Assumir pausa a IA; devolver chama a função própria, que registra a nota e faz a IA
+      // retomar com o histórico (sem responder sozinha a mensagem antiga).
+      const { data: ok, error } = assumir
+        ? await supabase.rpc(
+            "wa_set_conversation_ai_paused" as never,
+            { p_org: org.orgId, p_conversa_id: conversaId, p_paused: true } as never,
+          )
+        : await supabase.rpc(
+            "wa_devolver_para_ia" as never,
+            { p_org: org.orgId, p_conversa_id: conversaId } as never,
+          );
+      if (error || !ok) throw error ?? new Error("Não foi possível atualizar o atendimento.");
+      setState((prev) => (prev ? { ...prev, aiPaused: assumir } : null));
       toast.success(
-        nextPaused
-          ? "Você assumiu a conversa — SDR Autônomo pausado."
-          : "SDR Autônomo retomado nesta conversa (modo observador).",
+        assumir
+          ? "Você assumiu a conversa. A IA não responde até você devolver."
+          : "Atendimento devolvido à IA. Ela retoma com o histórico desta conversa.",
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao alternar SDR.");
+      toast.error(err instanceof Error ? err.message : "Erro ao alterar o atendimento.");
     } finally {
       setBusy(false);
     }
@@ -98,18 +100,18 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
       >
         <Bot className="h-3 w-3" />
         {state.aiPaused
-          ? "IA pausada: atendimento humano (a IA não responde nesta conversa)"
-          : `IA atendendo esta conversa · ${state.turns} ${state.turns === 1 ? "resposta" : "respostas"}`}
+          ? "Atendendo: humano (a IA não responde nesta conversa)"
+          : `Atendendo: IA · ${state.turns} ${state.turns === 1 ? "resposta" : "respostas"}`}
       </span>
       <button
         type="button"
         disabled={busy}
-        onClick={togglePause}
+        onClick={alternar}
         className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-200 transition hover:border-orange-500/60 hover:text-white disabled:opacity-50"
       >
         {state.aiPaused ? (
           <>
-            <Play className="h-2.5 w-2.5 text-emerald-400" /> Retomar SDR
+            <Play className="h-2.5 w-2.5 text-emerald-400" /> Devolver para a IA
           </>
         ) : (
           <>

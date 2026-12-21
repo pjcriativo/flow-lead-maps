@@ -43,3 +43,32 @@ export function pedidoDeProposta(texto: string): boolean {
     limpo,
   );
 }
+
+function semAcento(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/** Pergunta de preço ou valor: o SDR não inventa número, quem responde é o vendedor. "Agregar
+ *  valor" e "valor para o meu negócio" não são pergunta de preço. */
+export function perguntaDePreco(texto: string): boolean {
+  const limpo = semAcento(texto);
+  return /\b(quanto (custa|custam|e|fica|sai|saem|cobra\w*|vai custar|seria)|qual (e )?(o |a )?(preco|valor|custo|investimento|mensalidade)|quais (sao )?(os )?(precos|valores|custos|planos)|(me )?(passa|passe|diz|diga|informa|informe|manda|mande) (o |os |a |as )?(preco|valor|valores|precos|custo|mensalidade)|(preco|valor|mensalidade|investimento|custo)s? (do|da|de|dos|das|para|pra)\b.*\?|tem desconto|faz desconto|aceita parcelar|parcelamento)\b/.test(
+    limpo,
+  );
+}
+
+/** Pedido que só uma pessoa resolve e que NÃO é pedido de proposta/ligação/reunião (esses a IA
+ *  confirma e o vendedor é avisado). Preço entra aqui: é a regra do dono, a IA não responde. */
+export function exigeAtendimentoHumano(texto: string): boolean {
+  if (pedidoDeProposta(texto)) return false;
+  return perguntaDePreco(texto);
+}
+
+/** O pedido de proposta é contado por campanha: a mesma conversa recebe campanhas diferentes e o
+ *  primeiro pedido de cada uma precisa de confirmação, alerta e Negociação. */
+export function marcaDaCampanha(campanhaId: string | null | undefined): string {
+  return `[camp:${campanhaId ?? "sem"}]`;
+}

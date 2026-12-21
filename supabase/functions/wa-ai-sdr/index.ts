@@ -21,8 +21,21 @@ import {
   recusaDeInteresse,
 } from "../_shared/wa-recusa.ts";
 import {
+  contextoDeAgenda,
+  escolherHorarios,
+  formatarHorario,
+  horarioValido,
+  listaDeHorarios,
+  pedidoDeCancelarReuniao,
+  pedidoDeRemarcar,
+  quererReuniao,
+  type Horario,
+} from "../_shared/wa-agenda.ts";
+import {
   MAX_PERGUNTAS,
   REGRAS_SDR_DIRETO,
+  exigeAtendimentoHumano,
+  marcaDaCampanha,
   pedidoDeProposta,
   perguntasFeitas,
   semPerguntas,
@@ -34,6 +47,10 @@ type SdrResult = {
   stage: "responded" | "enriched" | "proposta_enviada" | "meeting" | "lost";
   reason: string;
   handoff_human?: boolean;
+  /** Pergunta específica/preço: o vendedor assume em silêncio (a resposta do modelo é descartada). */
+  transferir_humano?: boolean;
+  /** "AAAA-MM-DD HH:MM" de um dos horários livres informados no prompt. */
+  horario_escolhido?: string | null;
 };
 
 function sanitizeSnippet(text: string, max = 140): string {
@@ -57,6 +74,11 @@ function parseJsonFromLlm(raw: string): SdrResult | null {
       stage,
       reason,
       handoff_human: Boolean(parsed.handoff_human),
+      transferir_humano: Boolean(parsed.transferir_humano),
+      horario_escolhido:
+        typeof parsed.horario_escolhido === "string" && parsed.horario_escolhido
+          ? parsed.horario_escolhido
+          : null,
     };
   } catch {
     return null;
@@ -116,7 +138,9 @@ Responda EXCLUSIVAMENTE em JSON válido com as chaves:
   "reply": "mensagem curta, cordial e direta em português (máximo 2-3 frases) para WhatsApp",
   "stage": "responded" | "enriched" | "proposta_enviada" | "meeting" | "lost",
   "reason": "motivo curto da classificação para o Kanban",
-  "handoff_human": true ou false (true se o lead pediu ligação, reunião, proposta ou atendimento humano)
+  "handoff_human": true ou false (true se o lead pediu ligação, reunião, proposta ou atendimento humano),
+  "transferir_humano": true ou false (true SOMENTE se a pessoa fez pergunta específica que o roteiro não cobre, pediu preço/valor ou algo que só uma pessoa resolve. NÃO use para pedido de proposta, ligação ou reunião; nesses casos confirme normalmente),
+  "horario_escolhido": "AAAA-MM-DD HH:MM (horário de Brasília) de UM dos horários livres informados acima, só quando a pessoa escolheu claramente um deles; senão null"
 }
 Use "lost" somente quando a pessoa recusar o contato ou o serviço (um "não" respondendo a uma pergunta de qualificação não é recusa). Na recusa, apenas agradeça e encerre.`;
 
@@ -315,7 +339,7 @@ Deno.serve(
     const { data: conversa } = await admin
       .from("wa_conversas")
       .select(
-        "id,org_id,instancia_id,normalized_phone,remote_contact_id,contact_name,lead_id,campanha_id,ai_enabled,ai_paused,ai_turns_count,ai_prompt",
+        "id,org_id,instancia_id,normalized_phone,remote_contact_id,contact_name,lead_id,campanha_id,ai_enabled,ai_paused,ai_turns_count,ai_prompt,ai_devolvida_em",
       )
       .eq("id", conversationId)
       .eq("org_id", orgId)
@@ -368,11 +392,11 @@ Deno.serve(
 
     let isFirstLeadReply = (conversa.ai_turns_count ?? 0) === 0;
     // Aviso ao vendedor, registrado na conversa (enviado ou não).
-    const avisarVendedor = async (
-      resultado: "respondeu" | "aceitou" | "recusou" | "descadastrou" | "sem_ia",
-      motivo?: string,
-    ) => {
-      let situacao = "nenhum vendedor com WhatsApp de alerta configurado";
+    // Vendedor da conversa (o mesmo do alerta): dono da agenda e de quem recebe o aviso.
+    let vendedorCache: { userId: string | null; phone: string } | null | undefined;
+    const resolverVendedor = async () => {
+      if (vendedorCache !== undefined) return vendedorCache;
+      vendedorCache = null;
       try {
         const sdrCfg = (campanha?.sdr_config ?? {}) as Record<string, unknown>;
         const preferredSeller =
@@ -387,13 +411,37 @@ Deno.serve(
             })
           : await admin
               .from("memberships")
-              .select("whatsapp_notificacao")
+              .select("user_id,whatsapp_notificacao")
               .eq("org_id", orgId)
               .eq("receber_alertas_wa", true)
               .not("whatsapp_notificacao", "is", null)
               .limit(1);
         const seller = Array.isArray(sellerRows) ? sellerRows[0] : sellerRows;
-        const sellerPhone = String(seller?.whatsapp_notificacao ?? "").replace(/\D/g, "");
+        vendedorCache = {
+          userId: typeof seller?.user_id === "string" ? seller.user_id : null,
+          phone: String(seller?.whatsapp_notificacao ?? "").replace(/\D/g, ""),
+        };
+      } catch (err) {
+        console.error("wa-ai-sdr seller lookup warning", err);
+      }
+      return vendedorCache;
+    };
+    const avisarVendedor = async (
+      resultado:
+        | "respondeu"
+        | "aceitou"
+        | "recusou"
+        | "descadastrou"
+        | "sem_ia"
+        | "transferiu"
+        | "agendou"
+        | "cancelou_reuniao"
+        | "remarcou",
+      motivo?: string,
+    ) => {
+      let situacao = "nenhum vendedor com WhatsApp de alerta configurado";
+      try {
+        const sellerPhone = (await resolverVendedor())?.phone ?? "";
         if (sellerPhone.length >= 10) {
           const { data: notifChip } = await admin
             .from("wa_instancias")
@@ -423,7 +471,15 @@ Deno.serve(
                     ? "✅ *Pediu proposta: assuma a conversa*"
                     : resultado === "sem_ia"
                       ? "⚠️ *Lead respondeu e a IA não conseguiu atender: assuma a conversa*"
-                      : "🔔 *Lead respondeu*";
+                      : resultado === "transferiu"
+                        ? "🙋 *Pergunta que precisa de você: assuma a conversa* (o cliente não foi avisado da transferência)"
+                        : resultado === "agendou"
+                          ? "📅 *Reunião agendada na sua agenda*"
+                          : resultado === "cancelou_reuniao"
+                            ? "❌ *Cliente cancelou a reunião*"
+                            : resultado === "remarcou"
+                              ? "🔁 *Cliente remarcou a reunião*"
+                              : "🔔 *Lead respondeu*";
             const alertText = [
               `*[Alerta do vendedor]* ${titulo}`,
               `• *Empresa:* ${lead?.business_name ?? conversa.contact_name ?? "Contato"}`,
@@ -431,7 +487,7 @@ Deno.serve(
               inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
               motivo ? `• *Resumo:* ${sanitizeSnippet(motivo, 160)}` : null,
               lead?.id
-                ? `• *Pipeline:* ${naoQualificado ? "Não qualificado" : resultado === "aceitou" ? "Negociação" : "Qualificação"}`
+                ? `• *Pipeline:* ${naoQualificado ? "Não qualificado" : resultado === "aceitou" || resultado === "agendou" ? "Negociação" : "Qualificação"}`
                 : null,
               `• *Abrir no sistema:* ${URL_APP}/dashboard?secao=whatsapp&conversa=${conversa.id}`,
             ]
@@ -451,7 +507,7 @@ Deno.serve(
         org_id: orgId,
         conversa_id: conversa.id,
         author_id: null,
-        body: `[Alerta ao vendedor] ${resultado}: ${situacao}`,
+        body: `[Alerta ao vendedor] ${resultado}: ${situacao} ${marcaDaCampanha(conversa.campanha_id)}`,
       });
     };
 
@@ -474,6 +530,15 @@ Deno.serve(
           p_conversa_id: conversa.id,
           p_nota: `Opt-out solicitado: "${sanitizeSnippet(inboundText)}"`,
         });
+        await admin
+          .rpc("agenda_parar_lembretes_lead", {
+            p_org: orgId,
+            p_lead_id: lead.id,
+            p_motivo: "descadastro",
+          })
+          .then(({ error }: { error: { code?: string } | null }) => {
+            if (error) console.error("wa-ai-sdr agenda descadastro", error.code);
+          });
       }
       await admin
         .from("wa_conversas")
@@ -589,19 +654,47 @@ Deno.serve(
       : `Contato: ${conversa.contact_name ?? conversa.normalized_phone}`;
 
     const ia: Parameters<typeof generateSdrReply>[2] = { provedor: "frase_padrao", falhas: [] };
-    // Já avisamos o vendedor de um aceite nesta conversa? Então não confirma nem avisa de novo.
+    // Custo real desta resposta e o acumulado, visíveis na própria conversa (só admin interno).
+    const registrarCustoIa = async (): Promise<number | null> => {
+      const custo = ia.modelo && ia.uso ? custoUsd(ia.modelo, ia.uso) : null;
+      if (ia.uso && custo !== null) {
+        const { data: anteriores } = await admin
+          .from("wa_conversa_notas")
+          .select("body")
+          .eq("conversa_id", conversa.id)
+          .eq("org_id", orgId)
+          .like("body", "[Custo IA]%");
+        const total = (anteriores ?? []).reduce((soma: number, nota: { body: string }) => {
+          const valor = /resposta US\$\s?([\d.,]+)/.exec(String(nota.body))?.[1];
+          return soma + (valor ? Number(valor.replace(",", ".")) : 0);
+        }, custo);
+        const { error: costError } = await admin.from("wa_conversa_notas").insert({
+          org_id: orgId,
+          conversa_id: conversa.id,
+          author_id: null,
+          body: `[Custo IA] resposta ${formatarUsd(custo)} · conversa ${formatarUsd(total)} · ${ia.uso.entrada} tokens de entrada, ${ia.uso.saida} de saída · ${ia.modelo}`,
+        });
+        if (costError) console.error("wa-ai-sdr cost note failed", costError.code);
+      }
+      return custo;
+    };
+    // Já avisamos o vendedor de um aceite NESTA campanha? Então não confirma nem avisa de novo.
+    // A mesma conversa recebe campanhas diferentes: o aceite de outra campanha não conta, e o
+    // primeiro pedido de cada campanha confirma, alerta e vai para Negociação.
     const { data: aceites } = await admin
       .from("wa_conversa_notas")
       .select("id")
       .eq("conversa_id", conversa.id)
       .eq("org_id", orgId)
       .like("body", "[Alerta ao vendedor] aceitou%")
+      .like("body", `%${marcaDaCampanha(conversa.campanha_id)}%`)
       .gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString())
       .limit(1);
     const jaAceitou = (aceites?.length ?? 0) > 0;
     // Pediu proposta de novo depois de já confirmado e avisado: não confirma outra vez nem avisa
     // de novo. O vendedor já tem o alerta e a conversa; fica só o registro.
-    if (jaAceitou && !recusaDireta && pedidoDeProposta(inboundText)) {
+    const emConversaDeAgenda = contextoDeAgenda(inboundText, history);
+    if (jaAceitou && !recusaDireta && pedidoDeProposta(inboundText) && !emConversaDeAgenda) {
       await admin.from("wa_conversa_notas").insert({
         org_id: orgId,
         conversa_id: conversa.id,
@@ -610,24 +703,130 @@ Deno.serve(
       });
       return json({ ok: true, action: "proposta_repetida_sem_resposta" }, 200, req);
     }
-    const decision: SdrResult = recusaDireta
-      ? {
-          reply: DESPEDIDA_RECUSA,
-          stage: "lost",
-          reason: `Disse que não tem interesse: "${sanitizeSnippet(inboundText, 100)}"`,
+
+    // Transferência silenciosa: pergunta que exige uma pessoa (preço, caso específico). O cliente
+    // não é avisado; o vendedor recebe o alerta interno e atende pelo mesmo número, no sistema.
+    const transferirEmSilencio = async (motivo: string) => {
+      const agora = new Date().toISOString();
+      await admin
+        .from("wa_conversas")
+        .update({ ai_paused: true, atendimento_humano_desde: agora, updated_at: agora })
+        .eq("id", conversa.id)
+        .eq("org_id", orgId);
+      await admin.from("wa_conversa_notas").insert({
+        org_id: orgId,
+        conversa_id: conversa.id,
+        author_id: null,
+        body: `[Atendimento] A IA transferiu a conversa para o vendedor, sem avisar o cliente. Motivo: ${motivo}. Para devolver, use "Devolver para a IA".`,
+      });
+      await avisarVendedor("transferiu", motivo);
+      await registrarCustoIa();
+      return json({ ok: true, action: "transferido_em_silencio", ia }, 200, req);
+    };
+
+    // Reunião já marcada nesta conversa (para cancelar, remarcar ou não marcar outra).
+    const { data: reuniaoAtiva } = conversa.id
+      ? await admin
+          .from("agenda_compromissos")
+          .select("id,inicio,fim,vendedor_id")
+          .eq("org_id", orgId)
+          .eq("conversa_id", conversa.id)
+          .eq("status", "agendado")
+          .gt("fim", new Date().toISOString())
+          .order("inicio", { ascending: true })
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
+    const modoRemarcar =
+      Boolean(reuniaoAtiva) &&
+      (pedidoDeRemarcar(inboundText) ||
+        history
+          .filter((m) => m.role === "user")
+          .slice(-4)
+          .some((m) => pedidoDeRemarcar(m.content)));
+
+    let decisaoFixa: SdrResult | null = null;
+    let eventoAgenda: "agendou" | "cancelou_reuniao" | "remarcou" | null = null;
+    let eventoAgendaQuando = "";
+    let livres: Horario[] = [];
+    let vendedorAgenda: string | null = null;
+
+    if (recusaDireta) {
+      decisaoFixa = {
+        reply: DESPEDIDA_RECUSA,
+        stage: "lost",
+        reason: `Disse que não tem interesse: "${sanitizeSnippet(inboundText, 100)}"`,
+      };
+    } else if (
+      reuniaoAtiva &&
+      pedidoDeCancelarReuniao(inboundText) &&
+      !pedidoDeRemarcar(inboundText)
+    ) {
+      const { data: cancelou } = await admin.rpc("agenda_cancelar", {
+        p_org: orgId,
+        p_id: reuniaoAtiva.id,
+        p_motivo: `Cliente pediu pelo WhatsApp: "${sanitizeSnippet(inboundText, 80)}"`,
+      });
+      if (cancelou) {
+        eventoAgenda = "cancelou_reuniao";
+        eventoAgendaQuando = formatarHorario(reuniaoAtiva.inicio);
+        decisaoFixa = {
+          reply: `Tudo bem, cancelei a nossa reunião de ${eventoAgendaQuando}. Se quiser marcar outro horário, é só me avisar por aqui.`,
+          stage: "responded",
+          reason: "Cliente cancelou a reunião",
+        };
+      }
+    } else if (exigeAtendimentoHumano(inboundText)) {
+      return await transferirEmSilencio(
+        `Pergunta de preço/valor: "${sanitizeSnippet(inboundText, 100)}"`,
+      );
+    }
+
+    let promptAgenda = "";
+    if (!decisaoFixa && (emConversaDeAgenda || modoRemarcar)) {
+      const vendedor = await resolverVendedor();
+      if (vendedor?.userId) {
+        vendedorAgenda = vendedor.userId;
+        if (reuniaoAtiva && !modoRemarcar) {
+          promptAgenda = `\nEsta pessoa JÁ tem reunião marcada para ${formatarHorario(reuniaoAtiva.inicio)}. Não ofereça nem marque outro horário; se perguntar, confirme esse. Deixe "horario_escolhido" null.`;
+        } else {
+          const { data: slots } = await admin.rpc("agenda_horarios_livres", {
+            p_org: orgId,
+            p_vendedor: vendedor.userId,
+            p_dias: 7,
+            p_duracao_min: 30,
+            p_antecedencia_min: 120,
+          });
+          livres = ((slots ?? []) as Array<{ slot_inicio: string; slot_fim: string }>).map((r) => ({
+            inicio: r.slot_inicio,
+            fim: r.slot_fim,
+          }));
+          promptAgenda = livres.length
+            ? `\nAGENDA DO VENDEDOR${modoRemarcar && reuniaoAtiva ? ` (a pessoa quer REMARCAR a reunião de ${formatarHorario(reuniaoAtiva.inicio)})` : ""}. Horários livres reais, fuso de Brasília, nunca ofereça horário fora desta lista:\n${listaDeHorarios(livres)}\nRegras: ofereça no máximo 3 horários por vez, em dias diferentes quando possível. Se a pessoa escolher claramente um horário da lista, preencha "horario_escolhido" (AAAA-MM-DD HH:MM) e confirme em "reply". Se escolher horário que NÃO está na lista, diga que não está livre e ofereça outros. Nunca invente link de reunião: o convite é enviado pelo vendedor no horário.`
+            : `\nNão há horário livre na agenda do vendedor nos próximos dias. Diga que um especialista vai combinar o melhor horário e deixe "horario_escolhido" null.`;
         }
-      : await generateSdrReply(
-          admin,
-          {
-            systemPrompt: jaAceitou
-              ? `${systemPrompt}\nO vendedor já foi avisado do pedido desta pessoa. Responda só o que ela perguntar, sem repetir a confirmação.`
-              : systemPrompt,
-            leadContext,
-            history,
-          },
-          ia,
-        );
-    if (recusaDireta) ia.provedor = "regra";
+      }
+    }
+    const continuidade = conversa.ai_devolvida_em
+      ? "\nUm atendente humano participou desta conversa e devolveu o atendimento a você. Leia o histórico inteiro: não repita pergunta que a pessoa já respondeu nem explique de novo o que o atendente já explicou; continue de onde pararam."
+      : "";
+
+    const decision: SdrResult =
+      decisaoFixa ??
+      (await generateSdrReply(
+        admin,
+        {
+          systemPrompt: `${systemPrompt}${
+            jaAceitou
+              ? "\nO vendedor já foi avisado do pedido desta pessoa. Responda só o que ela perguntar, sem repetir a confirmação."
+              : ""
+          }${continuidade}${promptAgenda}`,
+          leadContext,
+          history,
+        },
+        ia,
+      ));
+    if (decisaoFixa) ia.provedor = "regra";
     if (ia.falhas.length) {
       console.error("wa-ai-sdr llm", ia.provedor, ia.falhas.join(","));
       // Registro para o admin interno (tela do Agente do WhatsApp): "provedor:http_400:motivo".
@@ -672,20 +871,90 @@ Deno.serve(
       }
       return json({ ok: true, action: "ia_indisponivel", ia }, 200, req);
     }
-    if (perguntasFeitas(history) >= MAX_PERGUNTAS) decision.reply = semPerguntas(decision.reply);
+    // Pergunta específica que o modelo reconheceu como "só uma pessoa resolve": transferência
+    // silenciosa (a resposta do modelo é descartada). Pedido de proposta/reunião não entra aqui.
+    if (
+      !decisaoFixa &&
+      decision.transferir_humano &&
+      !pedidoDeProposta(inboundText) &&
+      !emConversaDeAgenda
+    ) {
+      return await transferirEmSilencio(sanitizeSnippet(decision.reason, 140));
+    }
+
+    if (!decisaoFixa && perguntasFeitas(history) >= MAX_PERGUNTAS) {
+      decision.reply = semPerguntas(decision.reply);
+    }
+
+    // Horário escolhido: só vale se for exatamente um dos horários livres informados. O
+    // compromisso é criado (ou remarcado) com checagem de conflito no banco.
+    if (!decisaoFixa && decision.horario_escolhido && vendedorAgenda) {
+      const escolhido = horarioValido(decision.horario_escolhido, livres);
+      if (!escolhido) {
+        decision.reply =
+          "Esse horário não está livre na agenda. Posso te oferecer outros? Me diga o dia e o período que fica melhor.";
+      } else {
+        const alvo = escolhido.inicio;
+        const resposta =
+          modoRemarcar && reuniaoAtiva
+            ? await admin.rpc("agenda_remarcar", {
+                p_org: orgId,
+                p_id: reuniaoAtiva.id,
+                p_novo_inicio: alvo,
+                p_motivo: "Pedido do cliente pelo WhatsApp",
+              })
+            : await admin.rpc("agenda_agendar", {
+                p_org: orgId,
+                p_vendedor: vendedorAgenda,
+                p_inicio: alvo,
+                p_duracao_min: 30,
+                p_lead_id: lead?.id ?? null,
+                p_conversa_id: conversa.id,
+                p_titulo: `Reunião com ${lead?.business_name ?? conversa.contact_name ?? "cliente"}`,
+                p_origem: "sdr",
+                p_notas: null,
+                p_campanha_id: conversa.campanha_id ?? null,
+              });
+        if (resposta.error) {
+          const conflito = String(resposta.error.message ?? "").includes("conflito_agenda");
+          console.error("wa-ai-sdr agenda", resposta.error.code, conflito ? "conflito" : "");
+          if (conflito) {
+            decision.reply =
+              "Esse horário acabou de ser ocupado. Pode escolher outro? Me diga o dia e o período que fica melhor.";
+          } else {
+            // Nunca confirmar o que não foi gravado: o vendedor assume e combina o horário.
+            return await transferirEmSilencio(
+              "Não consegui gravar o horário na agenda; combinar a reunião manualmente",
+            );
+          }
+        } else {
+          eventoAgenda = modoRemarcar && reuniaoAtiva ? "remarcou" : "agendou";
+          eventoAgendaQuando = formatarHorario(alvo);
+          decision.reply =
+            eventoAgenda === "remarcou"
+              ? `Pronto, remarquei a nossa reunião para ${eventoAgendaQuando}. Vou te lembrar um dia antes, 2 horas antes e 10 minutos antes.`
+              : `Perfeito! Deixei a nossa reunião marcada para ${eventoAgendaQuando}. Vou te lembrar um dia antes, 2 horas antes e 10 minutos antes. Até lá!`;
+          decision.stage = "meeting";
+        }
+      }
+    }
 
     // "responded" mantém o cartão em Qualificação; só aceite ou recusa o move.
     const recusouAgora = decision.stage === "lost" && lead?.status !== "lost";
     // Aceite: pediu proposta, ligação, reunião ou atendimento. A frase de reserva não conta.
+    // Reunião marcada pelo SDR tem alerta próprio ("agendou"); cancelamento também.
     const aceitouAgora =
       !jaAceitou &&
+      !eventoAgenda &&
+      !decisaoFixa &&
       ia.provedor !== "frase_padrao" &&
       decision.stage !== "lost" &&
       (Boolean(decision.handoff_human) ||
         pedidoDeProposta(inboundText) ||
         decision.stage === "meeting" ||
         decision.stage === "proposta_enviada");
-    // Nada foi enviado ainda como proposta: o aceite vai para Negociação.
+    // Nada foi enviado ainda como proposta: o aceite vai para Negociação. A reunião agendada já
+    // moveu o cartão dentro da própria função de agenda.
     const novaEtapa = recusouAgora ? "lost" : aceitouAgora ? "meeting" : null;
     if (lead?.id && novaEtapa && lead.status !== novaEtapa && lead.status !== "won") {
       await admin.rpc("wa_ai_move_lead_kanban", {
@@ -697,7 +966,9 @@ Deno.serve(
       });
     }
     if (recusouAgora) await avisarVendedor("recusou", decision.reason);
-    else if (aceitouAgora) await avisarVendedor("aceitou", decision.reason);
+    else if (eventoAgenda) {
+      await avisarVendedor(eventoAgenda, `Reunião: ${eventoAgendaQuando}`);
+    } else if (aceitouAgora) await avisarVendedor("aceitou", decision.reason);
     else if (isFirstLeadReply) await avisarVendedor("respondeu", decision.reason);
 
     // 4) Seleciona o chip da conversa (ou faz rodízio se indisponível) e envia
@@ -757,27 +1028,7 @@ Deno.serve(
     });
     if (recordError) console.error("wa-ai-sdr reply record failed", recordError.code);
 
-    // Custo real desta resposta e o acumulado, visíveis na própria conversa.
-    const custo = ia.modelo && ia.uso ? custoUsd(ia.modelo, ia.uso) : null;
-    if (ia.uso && custo !== null) {
-      const { data: anteriores } = await admin
-        .from("wa_conversa_notas")
-        .select("body")
-        .eq("conversa_id", conversa.id)
-        .eq("org_id", orgId)
-        .like("body", "[Custo IA]%");
-      const total = (anteriores ?? []).reduce((soma, nota) => {
-        const valor = /resposta US\$\s?([\d.,]+)/.exec(String(nota.body))?.[1];
-        return soma + (valor ? Number(valor.replace(",", ".")) : 0);
-      }, custo);
-      const { error: costError } = await admin.from("wa_conversa_notas").insert({
-        org_id: orgId,
-        conversa_id: conversa.id,
-        author_id: null,
-        body: `[Custo IA] resposta ${formatarUsd(custo)} · conversa ${formatarUsd(total)} · ${ia.uso.entrada} tokens de entrada, ${ia.uso.saida} de saída · ${ia.modelo}`,
-      });
-      if (costError) console.error("wa-ai-sdr cost note failed", costError.code);
-    }
+    const custo = await registrarCustoIa();
 
     await admin
       .from("wa_conversas")

@@ -42,6 +42,12 @@ export async function registrarPedidoDeSaida(
       p_conversa_id: input.conversaId,
       p_nota: `Opt-out solicitado: "${trecho(input.texto)}"`,
     });
+    // Reunião marcada: os lembretes ao cliente param e o registro fica na conversa e no compromisso.
+    await admin.rpc("agenda_parar_lembretes_lead", {
+      p_org: input.orgId,
+      p_lead_id: input.leadId,
+      p_motivo: "descadastro",
+    });
   }
   await admin
     .from("wa_conversas")

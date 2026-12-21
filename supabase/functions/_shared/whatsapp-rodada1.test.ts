@@ -32,7 +32,7 @@ test("disparo grava a mensagem inicial e o chip que enviou", () => {
 
 test("aceite avisa o vendedor uma vez e leva para Negociação", () => {
   const sdr = ler("../wa-ai-sdr/index.ts");
-  assert.match(sdr, /!jaAceitou &&\s+ia\.provedor !== "frase_padrao"/);
+  assert.match(sdr, /!jaAceitou &&\s+!eventoAgenda &&\s+!decisaoFixa &&\s+ia\.provedor !== "frase_padrao"/);
   assert.match(sdr, /aceitouAgora \? "meeting"/);
   assert.match(sdr, /avisarVendedor\("aceitou"/);
 });

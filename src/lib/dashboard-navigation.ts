@@ -10,6 +10,7 @@ export const DASHBOARD_SECTION_IDS = [
   "marketing",
   "influencers",
   "whatsapp",
+  "agenda",
   "automacao",
   "contratos",
   "financeiro",

@@ -32,6 +32,7 @@ import { MinhasListasSection } from "@/components/leads/MinhasListasSection";
 import { ListasPremiumView } from "@/components/listas-premium/ListasPremiumView";
 import { PublicarSection } from "@/components/publicar/PublicarSection";
 import { WhatsAppSection } from "@/components/whatsapp/WhatsAppSection";
+import { AgendaSection } from "@/components/agenda/AgendaSection";
 import { WaAvisoResposta } from "@/components/whatsapp/WaAvisoResposta";
 import { CampanhasSection } from "@/components/campanhas/CampanhasSection";
 import {
@@ -140,6 +141,7 @@ function Dashboard() {
     "contratos",
     "financeiro",
     "whatsapp",
+    "agenda",
     "automacao",
     "redesign",
     "publicar",
@@ -279,6 +281,7 @@ function Dashboard() {
           section === "marketing" ||
           section === "influencers" ||
           section === "whatsapp" ||
+          section === "agenda" ||
           section === "automacao" ||
           section === "propostas" ||
           section === "buscar" ||
@@ -335,6 +338,7 @@ function Dashboard() {
             section === "influencers" ||
             section === "buscar" ||
             section === "whatsapp" ||
+            section === "agenda" ||
             section === "automacao" ||
             section === "propostas" ||
             section === "contratos" ||
@@ -350,6 +354,7 @@ function Dashboard() {
             section !== "instagram" &&
             section !== "buscar" &&
             section !== "whatsapp" &&
+            section !== "agenda" &&
             section !== "automacao" &&
             section !== "propostas" &&
             section !== "contratos" &&
@@ -640,6 +645,7 @@ function Dashboard() {
             onNavigateSection={(sec, label) => handleNavClick(sec, label)}
           />
         )}
+        {section === "agenda" && <AgendaSection />}
         {section === "automacao" && (
           <AgentesAutomacoesView onRevisar={() => selectSection("campanhas")} />
         )}

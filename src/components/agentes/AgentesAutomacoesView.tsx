@@ -61,7 +61,7 @@ import { MemoriaSegundoCerebroView } from "./MemoriaSegundoCerebroView";
 import { SkillsIntegracoesView } from "./SkillsIntegracoesView";
 import { FluxosAutomacoesView } from "./FluxosAutomacoesView";
 import { PlanejamentoSemanalMetasView } from "./PlanejamentoSemanalMetasView";
-import { AgendaInteligenteView } from "./AgendaInteligenteView";
+import { AgendaSection } from "@/components/agenda/AgendaSection";
 import { CopilotoCeoView } from "./CopilotoCeoView";
 import { AprovacoesHistoricoView } from "./AprovacoesHistoricoView";
 import { RelatoriosResultadosView } from "./RelatoriosResultadosView";
@@ -216,18 +216,16 @@ export function AgentesAutomacoesView({ onRevisar }: { onRevisar?: () => void })
             onNavegarAgenda={() => mudarTela("agenda", agentePerfilId)}
           />
         ) : telaAtiva === "agenda" ? (
-          <AgendaInteligenteView
-            agenteId={agentePerfilId}
-            onVoltar={() => mudarTela("planejamento", agentePerfilId)}
-            onNavegarPerfil={() => mudarTela("perfil", agentePerfilId)}
-            onNavegarEquipe={() => mudarTela("equipe")}
-            onNavegarTreinamento={() => mudarTela("treinamento", agentePerfilId)}
-            onNavegarMemoria={() => mudarTela("memoria", agentePerfilId)}
-            onNavegarSkills={() => mudarTela("skills", agentePerfilId)}
-            onNavegarFluxos={() => mudarTela("fluxos", agentePerfilId)}
-            onNavegarPlanejamento={() => mudarTela("planejamento", agentePerfilId)}
-            onNavegarCopiloto={() => mudarTela("copiloto", agentePerfilId)}
-          />
+          <div className="min-h-screen bg-slate-950">
+            <button
+              type="button"
+              onClick={() => mudarTela("planejamento", agentePerfilId)}
+              className="m-4 text-sm text-slate-300 underline"
+            >
+              ← Voltar ao planejamento
+            </button>
+            <AgendaSection />
+          </div>
         ) : telaAtiva === "copiloto" ? (
           <CopilotoCeoView
             agenteId={agentePerfilId}

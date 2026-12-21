@@ -157,6 +157,7 @@ const MANAGEMENT_SUBITEMS = [
   { label: "Minhas Listas", section: "listas", icon: ListChecks },
   { label: "Pipeline", section: "pipeline", icon: Filter },
   { label: "WhatsApp", section: "whatsapp", icon: SiWhatsapp },
+  { label: "Agenda", section: "agenda", icon: CalendarDays },
   { label: "Agentes & Automações", section: "automacao", icon: Workflow },
   { label: "Propostas", section: "propostas", icon: FileText },
   { label: "Contratos", section: "contratos", icon: ScrollText },

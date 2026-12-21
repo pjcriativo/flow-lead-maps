@@ -204,7 +204,10 @@ test("o worker procura a conversa existente só no chip que envia (não a muda d
 
 test("pedido de proposta repetido não gera nova confirmação nem novo alerta", () => {
   const fonte = ler("supabase/functions/wa-ai-sdr/index.ts");
-  const bloco = fonte.slice(fonte.indexOf("const jaAceitou"), fonte.indexOf("const decision: SdrResult"));
+  const bloco = fonte.slice(
+    fonte.indexOf("if (jaAceitou && !recusaDireta"),
+    fonte.indexOf("// Transferência silenciosa"),
+  );
   assert.match(bloco, /jaAceitou && !recusaDireta && pedidoDeProposta\(inboundText\)/);
   assert.match(bloco, /proposta_repetida_sem_resposta/);
   assert.doesNotMatch(bloco, /enviarTextoInstancia|avisarVendedor/);
