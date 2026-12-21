@@ -1,6 +1,6 @@
--- NÃO APLICAR sem ordem explícita do Marcos: este cron faz a agenda MANDAR WhatsApp para clientes
+-- APLICADO EM PRODUÇÃO em 21/12/2026 com autorização do dono (job 'agenda-lembretes', a cada minuto).
+-- Este cron faz a agenda MANDAR WhatsApp para clientes
 -- reais (lembretes de 1 dia, 2 horas e 10 minutos antes) e ao vendedor (10 minutos antes).
--- Enquanto não for aplicado, os lembretes ficam gravados como "pendente" e nada é enviado.
 -- Para desligar depois: select cron.unschedule('agenda-lembretes');
 do $$
 begin
