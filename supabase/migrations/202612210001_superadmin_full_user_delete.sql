@@ -76,7 +76,42 @@ begin
         );
 
       -- 1) Limpa todas as tabelas que referenciam public.orgs sem CASCADE para as orgs solo
+      --    (ordem filhos -> pais para evitar triggers BEFORE UPDATE/SET NULL como wa_validate_resource_tenant)
       if solo_org_ids is not null and array_length(solo_org_ids, 1) > 0 then
+        if to_regclass('public.wa_envios') is not null then
+          delete from public.wa_envios where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.wa_mensagens') is not null then
+          delete from public.wa_mensagens where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.campanha_leads') is not null then
+          delete from public.campanha_leads where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.sdr_sugestoes') is not null then
+          delete from public.sdr_sugestoes where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.automacao_rodadas') is not null then
+          delete from public.automacao_rodadas where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.campanhas') is not null then
+          delete from public.campanhas where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.automacao_receitas') is not null then
+          delete from public.automacao_receitas where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.wa_instancias') is not null then
+          delete from public.wa_instancias where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.propostas') is not null then
+          delete from public.propostas where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.leads') is not null then
+          delete from public.leads where org_id = any(solo_org_ids);
+        end if;
+        if to_regclass('public.lead_lists') is not null then
+          delete from public.lead_lists where org_id = any(solo_org_ids);
+        end if;
+
         for fk in
           select c.conrelid::regclass as tabela, a.attname as coluna
           from pg_constraint c
