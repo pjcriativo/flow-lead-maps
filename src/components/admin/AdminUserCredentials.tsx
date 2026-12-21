@@ -70,37 +70,49 @@ export function AdminUserCredentials({
   };
 
   return (
-    <Card className="shadow-none">
+    <Card className="border-[#232732] bg-[#0E1015] text-slate-100 shadow-none">
       <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-sm">
-          <KeyRound className="h-4 w-4 text-primary" />
+        <CardTitle className="flex items-center gap-2 text-sm text-white">
+          <KeyRound className="h-4 w-4 text-[#F97316]" />
           Senha e recuperação de acesso
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="text-slate-400">
           Para {email}. A senha atual nunca é exibida; aqui você define uma nova ou gera um link de
           recuperação de uso único.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {protegida ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-slate-400">
             Conta de super admin: altere a senha pelo seu próprio perfil.
           </p>
         ) : (
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" disabled={busy !== null} onClick={definirSenha}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={definirSenha}
+              className="border-[#232732] bg-[#161820] text-slate-200 hover:border-[#F97316]/40 hover:text-white"
+            >
               {busy === "senha" ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
-                <KeyRound className="mr-2 h-4 w-4" />
+                <KeyRound className="mr-2 h-4 w-4 text-[#F97316]" />
               )}
               Gerar nova senha
             </Button>
-            <Button variant="outline" size="sm" disabled={busy !== null} onClick={gerarLink}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={gerarLink}
+              className="border-[#232732] bg-[#161820] text-slate-200 hover:border-[#F97316]/40 hover:text-white"
+            >
               {busy === "link" ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
-                <Link2 className="mr-2 h-4 w-4" />
+                <Link2 className="mr-2 h-4 w-4 text-[#F97316]" />
               )}
               Gerar link de recuperação
             </Button>
@@ -109,7 +121,12 @@ export function AdminUserCredentials({
 
         {senha && (
           <div className="flex items-center gap-2">
-            <Input readOnly value={senha} className="font-mono" aria-label="Nova senha" />
+            <Input
+              readOnly
+              value={senha}
+              className="border-[#232732] bg-[#0B0C0E] font-mono text-white"
+              aria-label="Nova senha"
+            />
             <Button size="sm" variant="secondary" onClick={() => copiar(senha, "Senha")}>
               <Copy className="mr-2 h-4 w-4" />
               Copiar

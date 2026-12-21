@@ -2,28 +2,43 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   BarChart3,
+  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  CircleDollarSign,
   Clock3,
+  Coins,
+  Database,
   Download,
-  KeyRound,
+  Filter,
   Loader2,
+  Lock,
   MessageCircle,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
-  ShieldAlert,
   ShieldCheck,
-  SlidersHorizontal,
   Trash2,
+  Trophy,
+  Unlock,
   UserRound,
   Users,
 } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -50,6 +65,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -57,7 +78,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "todos" | "liberados" | "pendentes" | "com_custo";
-const PAGE_SIZE = 12;
+const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
 const SERVICE_LABELS: Record<string, string> = {
   apify_maps: "Apify · Maps",
@@ -87,7 +108,7 @@ function compact(value: number | null | undefined): string {
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Sem atividade rastreada";
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return "Sem atividade rastreada";
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
     timeStyle: "short",
@@ -112,7 +133,7 @@ function csvEscape(value: string | number): string {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-function StatusPill({ user }: { user: UsuarioPlataforma }) {
+function StatusBadge({ user }: { user: UsuarioPlataforma }) {
   if (user.is_super_admin) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-[#F97316]/40 bg-[#F97316]/15 px-2 py-0.5 text-[10px] font-bold text-[#F97316]">
@@ -137,44 +158,241 @@ function StatusPill({ user }: { user: UsuarioPlataforma }) {
   );
 }
 
-function KpiCompactCard({
-  icon: Icon,
-  label,
-  value,
-  detail,
-  accent = "orange",
-}: {
-  icon: typeof Activity;
-  label: string;
-  value: string;
-  detail: string;
-  accent?: "orange" | "amber" | "purple" | "emerald";
-}) {
-  const accentMap = {
-    orange: "border-[#F97316]/25 bg-[#F97316]/10 text-[#F97316]",
-    amber: "border-amber-500/25 bg-amber-500/10 text-amber-300",
-    purple: "border-purple-500/25 bg-purple-500/10 text-purple-300",
-    emerald: "border-emerald-500/25 bg-emerald-500/10 text-emerald-400",
-  } as const;
+function PlanDetails({ user, plan }: { user: UsuarioPlataforma; plan?: Plano }) {
+  const limits = [
+    ["Leads", user.leads_override ?? plan?.limite_leads],
+    ["Sites IA", user.sites_override ?? plan?.limite_sites],
+    ["Campanhas", plan?.limite_campanhas],
+    ["Mensagens", plan?.limite_mensagens],
+    ["WhatsApp", plan?.limite_whatsapp],
+    ["Templates", plan?.limite_templates],
+  ] as const;
+  const features = [
+    ["Instagram", plan?.has_instagram_search],
+    ["LinkedIn", plan?.has_linkedin_search],
+    ["WhatsApp", plan?.has_whatsapp],
+    ["Propostas", plan?.has_propostas],
+    ["Contratos", plan?.has_contratos],
+    ["Financeiro", plan?.has_financeiro],
+    ["Redesign", plan?.has_redesign],
+    ["Publicação", plan?.has_publicar],
+  ] as const;
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#20242E] bg-[#12141A] p-4 shadow-lg">
-      <div className="min-w-0">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          {label}
-        </p>
-        <p className="mt-1.5 text-2xl font-bold tracking-tight text-white tabular-nums">{value}</p>
-        <p className="mt-0.5 truncate text-[11px] text-slate-400">{detail}</p>
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {limits.map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-[#232732] bg-[#0E1015] p-3">
+            <p className="text-[11px] text-slate-400">{label}</p>
+            <p className="mt-1 text-sm font-semibold text-white">{compact(value)}</p>
+          </div>
+        ))}
       </div>
-      <span
-        className={cn(
-          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border",
-          accentMap[accent],
-        )}
-      >
-        <Icon className="h-5 w-5" />
-      </span>
+      <div className="flex flex-wrap gap-2">
+        {features.map(([label, enabled]) => (
+          <span
+            key={label}
+            className={cn(
+              "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+              enabled
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : "border-[#232732] bg-[#161820] text-slate-400",
+            )}
+          >
+            {label}: {enabled ? "incluído" : "não incluído"}
+          </span>
+        ))}
+      </div>
     </div>
+  );
+}
+
+function UserDetailsDialog({
+  user,
+  plan,
+  open,
+  onOpenChange,
+}: {
+  user: UsuarioPlataforma | null;
+  plan?: Plano;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  if (!user) return null;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto border-[#232732] bg-[#12141A] text-white">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-white">
+            <UserRound className="h-5 w-5 text-[#F97316]" />
+            {user.full_name || user.email}
+          </DialogTitle>
+          <DialogDescription className="text-slate-400">
+            {user.email} · {user.org_nome || "Sem organização"} · cadastrado em{" "}
+            {formatDate(user.created_at)}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-3">
+            <p className="text-xs text-slate-400">Custo hoje</p>
+            <p className="mt-1 font-semibold text-white">{usd(user.operacao.custo_hoje_usd)}</p>
+          </div>
+          <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-3">
+            <p className="text-xs text-slate-400">Custo no mês</p>
+            <p className="mt-1 font-semibold text-white">{usd(user.operacao.custo_mes_usd)}</p>
+          </div>
+          <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-3">
+            <p className="text-xs text-slate-400">Requisições</p>
+            <p className="mt-1 font-semibold text-white">
+              {user.operacao.requisicoes_mes.toLocaleString("pt-BR")}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-3">
+            <p className="text-xs text-slate-400">WhatsApp</p>
+            <p className="mt-1 font-semibold text-white">
+              {user.operacao.whatsapp.conectados}/{user.operacao.whatsapp.total} conectados
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+          <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-4">
+            <h4 className="mb-3 text-sm font-semibold text-white">Custo de API · últimos 14 dias</h4>
+            {user.operacao.serie_14d.some((item) => item.custo_usd > 0) ? (
+              <ChartContainer
+                config={{ custo: { label: "Custo", color: "#F97316" } }}
+                className="h-48 w-full"
+              >
+                <LineChart data={user.operacao.serie_14d} margin={{ left: 4, right: 12 }}>
+                  <CartesianGrid vertical={false} stroke="#1E222A" />
+                  <XAxis
+                    dataKey="data"
+                    tickFormatter={(value) => String(value).slice(5)}
+                    tickLine={false}
+                    axisLine={false}
+                    stroke="#64748B"
+                  />
+                  <YAxis
+                    tickFormatter={(value) => `$${Number(value).toFixed(2)}`}
+                    width={48}
+                    tickLine={false}
+                    axisLine={false}
+                    stroke="#64748B"
+                  />
+                  <ChartTooltip
+                    content={<ChartTooltipContent formatter={(value) => usd(Number(value))} />}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="custo_usd"
+                    name="custo"
+                    stroke="#F97316"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                </LineChart>
+              </ChartContainer>
+            ) : (
+              <p className="flex h-48 items-center justify-center text-xs text-slate-400">
+                Sem custo registrado no período.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-4 space-y-2.5">
+            <h4 className="text-sm font-semibold text-white">Serviços consumidos</h4>
+            {user.operacao.servicos.length ? (
+              user.operacao.servicos.map((service) => (
+                <div
+                  key={service.service}
+                  className="flex items-center justify-between gap-3 border-b border-[#1E222A] pb-2 last:border-0"
+                >
+                  <div>
+                    <p className="text-xs font-medium text-white">
+                      {serviceLabel(service.service)}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {service.requests_count} requisições · {service.quantity} itens
+                    </p>
+                  </div>
+                  <p className="text-xs font-semibold text-white">{usd(service.cost_usd)}</p>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-slate-400">
+                Nenhum consumo de API atribuído neste mês.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <AdminUserCredentials
+          key={user.id}
+          userId={user.id}
+          email={user.email}
+          protegida={user.is_super_admin}
+        />
+
+        <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-4 space-y-3">
+          <div>
+            <h4 className="text-sm font-semibold text-white">
+              Plano {user.plano_nome || user.plan || "não definido"}
+            </h4>
+            <p className="text-xs text-slate-400">
+              {plan
+                ? `${plan.periodo} · R$ ${plan.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                : "Catálogo não vinculado à organização"}
+            </p>
+          </div>
+          <PlanDetails user={user} plan={plan} />
+        </div>
+
+        <div className="rounded-xl border border-[#232732] bg-[#0E1015] p-4 space-y-3">
+          <div>
+            <h4 className="text-sm font-semibold text-white">Números WhatsApp</h4>
+            <p className="text-xs text-slate-400">Instâncias vinculadas diretamente a esta conta.</p>
+          </div>
+          <div className="grid max-h-56 gap-2 overflow-y-auto sm:grid-cols-2">
+            {user.operacao.whatsapp.numeros.length ? (
+              user.operacao.whatsapp.numeros.map((number) => (
+                <div
+                  key={number.id}
+                  className="flex items-center justify-between rounded-lg border border-[#232732] bg-[#12141A] p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium text-white">{number.nome}</p>
+                    <p className="text-[11px] text-slate-400">
+                      {number.numero || "Número ainda não pareado"}
+                    </p>
+                  </div>
+                  <span
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                      number.status === "conectado"
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                        : "border-[#232732] bg-[#161820] text-slate-300",
+                    )}
+                  >
+                    {number.status}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-slate-400">Nenhuma instância vinculada.</p>
+            )}
+          </div>
+        </div>
+
+        <p className="text-[11px] text-slate-400">
+          Última atividade rastreada: {formatDate(user.operacao.ultima_atividade?.em)}
+          {user.operacao.ultima_atividade
+            ? ` · ${serviceLabel(user.operacao.ultima_atividade.servico)} · ${user.operacao.ultima_atividade.acao}`
+            : ""}
+          .
+        </p>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -193,18 +411,18 @@ export function AdminUserOperations({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("todos");
   const [planFilter, setPlanFilter] = useState<string>("todos");
+  const [showFiltersBar, setShowFiltersBar] = useState(false);
+  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZE_OPTIONS)[number]>(10);
   const [currentPage, setCurrentPage] = useState(1);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(
-    () => usuarios[0]?.id ?? null,
-  );
-  const [mobileShowProfile, setMobileShowProfile] = useState(false);
-  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [detailUser, setDetailUser] = useState<UsuarioPlataforma | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<UsuarioPlataforma[]>([]);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleteWithData, setDeleteWithData] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Seleção em lote
-  const [batchSelected, setBatchSelected] = useState<Set<string>>(new Set());
-
-  // Modais
   const [addOpen, setAddOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [accessUser, setAccessUser] = useState<UsuarioPlataforma | null>(null);
@@ -214,13 +432,6 @@ export function AdminUserOperations({
   const [editLeadsOverride, setEditLeadsOverride] = useState("");
   const [editSitesOverride, setEditSitesOverride] = useState("");
   const [editSitesBonus, setEditSitesBonus] = useState("");
-
-  // Modal de exclusão
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTargets, setDeleteTargets] = useState<UsuarioPlataforma[]>([]);
-  const [deleteConfirm, setDeleteConfirm] = useState("");
-  const [deleteWithData, setDeleteWithData] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [rowBusy, setRowBusy] = useState<string | null>(null);
@@ -275,76 +486,92 @@ export function AdminUserOperations({
     });
   }, [planFilter, search, statusFilter, usuarios]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(currentPage, totalPages);
-  const pageStart = (page - 1) * PAGE_SIZE;
-  const paginatedUsers = filtered.slice(pageStart, pageStart + PAGE_SIZE);
+  const pageStart = (page - 1) * pageSize;
+  const paginatedUsers = filtered.slice(pageStart, pageStart + pageSize);
+  const visibleStart = filtered.length ? pageStart + 1 : 0;
+  const visibleEnd = Math.min(pageStart + paginatedUsers.length, filtered.length);
 
-  // Mantém um usuário válido selecionado no painel direito
-  const selectedUser = useMemo(() => {
-    if (selectedUserId) {
-      const found = usuarios.find((u) => u.id === selectedUserId);
-      if (found) return found;
-    }
-    return filtered[0] ?? usuarios[0] ?? null;
-  }, [filtered, selectedUserId, usuarios]);
-
-  const selectedPlan = selectedUser ? userPlan(selectedUser, planos) : undefined;
-  const selectedEligibility = selectedUser
-    ? avaliarElegibilidadeExclusao(selectedUser, actorId)
-    : null;
-
-  // Seleção em lote
-  const selectableInPage = paginatedUsers.filter(
-    (u) => avaliarElegibilidadeExclusao(u, actorId).elegivel,
+  const selectable = paginatedUsers.filter(
+    (user) => avaliarElegibilidadeExclusao(user, actorId).elegivel,
   );
-  const batchSelectedUsers = usuarios.filter((u) => batchSelected.has(u.id));
-  const allPageSelected =
-    selectableInPage.length > 0 && selectableInPage.every((u) => batchSelected.has(u.id));
+  const selectedUsers = usuarios.filter((user) => selected.has(user.id));
+  const allSelected = selectable.length > 0 && selectable.every((user) => selected.has(user.id));
 
   const batchSummary = useMemo(
     () => particionarLoteExclusao(deleteTargets, actorId),
     [actorId, deleteTargets],
   );
 
-  // KPIs superiores
-  const liberatedCount = usuarios.filter((u) => u.acesso_liberado && !u.is_super_admin).length;
-  const pendingCount = usuarios.filter((u) => !u.acesso_liberado && !u.is_super_admin).length;
+  // Indicadores reais
   const totalTodayCost =
     resumo?.custo_hoje_usd ??
-    usuarios.reduce((total, u) => total + u.operacao.custo_hoje_usd, 0);
+    usuarios.reduce((total, user) => total + user.operacao.custo_hoje_usd, 0);
   const totalMonthCost =
-    resumo?.custo_mes_usd ?? usuarios.reduce((total, u) => total + u.operacao.custo_mes_usd, 0);
+    resumo?.custo_mes_usd ??
+    usuarios.reduce((total, user) => total + user.operacao.custo_mes_usd, 0);
   const connectedWa =
     resumo?.whatsapp_conectados ??
-    usuarios.reduce((total, u) => total + u.operacao.whatsapp.conectados, 0);
+    usuarios.reduce((total, user) => total + user.operacao.whatsapp.conectados, 0);
   const totalWa =
-    resumo?.whatsapp_total ?? usuarios.reduce((total, u) => total + u.operacao.whatsapp.total, 0);
+    resumo?.whatsapp_total ??
+    usuarios.reduce((total, user) => total + user.operacao.whatsapp.total, 0);
+  const waPercent = totalWa > 0 ? ((connectedWa / totalWa) * 100).toFixed(1) : "0,0";
+
+  const liberatedCount = usuarios.filter((u) => u.acesso_liberado && !u.is_super_admin).length;
+  const pendingCount = usuarios.filter((u) => !u.acesso_liberado && !u.is_super_admin).length;
+  const adminCount = usuarios.filter((u) => u.is_super_admin).length;
 
   const topConsumers = useMemo(
-    () => [...usuarios].sort((a, b) => b.operacao.custo_mes_usd - a.operacao.custo_mes_usd).slice(0, 5),
+    () =>
+      [...usuarios]
+        .sort((a, b) => b.operacao.custo_mes_usd - a.operacao.custo_mes_usd)
+        .slice(0, 3),
     [usuarios],
   );
 
-  const toggleBatch = (id: string, checked: boolean) => {
-    setBatchSelected((curr) => {
-      const next = new Set(curr);
+  const donutData = useMemo(() => {
+    const total = usuarios.length || 1;
+    return [
+      {
+        name: "Liberados",
+        value: liberatedCount,
+        pct: ((liberatedCount / total) * 100).toFixed(1),
+        color: "#22C55E",
+      },
+      {
+        name: "Pendentes",
+        value: pendingCount,
+        pct: ((pendingCount / total) * 100).toFixed(1),
+        color: "#F97316",
+      },
+      {
+        name: "Super Admin",
+        value: adminCount,
+        pct: ((adminCount / total) * 100).toFixed(1),
+        color: "#3B82F6",
+      },
+    ];
+  }, [adminCount, liberatedCount, pendingCount, usuarios.length]);
+
+  const toggle = (id: string, checked: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
       if (checked) next.add(id);
       else next.delete(id);
       return next;
     });
-  };
 
-  const toggleAllPage = (checked: boolean) => {
-    setBatchSelected((curr) => {
-      const next = new Set(curr);
-      for (const u of selectableInPage) {
-        if (checked) next.add(u.id);
-        else next.delete(u.id);
+  const toggleAll = (checked: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const user of selectable) {
+        if (checked) next.add(user.id);
+        else next.delete(user.id);
       }
       return next;
     });
-  };
 
   const addUser = async () => {
     const validation = validarEmailAutentico(newEmail);
@@ -457,7 +684,15 @@ export function AdminUserOperations({
     }
   };
 
-  const openSingleDelete = (user: UsuarioPlataforma) => {
+  const openBulkDelete = () => {
+    setDeleteTargets(selectedUsers);
+    setDeleteConfirm("");
+    setDeleteWithData(false);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const deleteSingleUser = (user: UsuarioPlataforma) => {
     setDeleteTargets([user]);
     setDeleteConfirm("");
     setDeleteWithData(false);
@@ -465,16 +700,7 @@ export function AdminUserOperations({
     setDeleteOpen(true);
   };
 
-  const openBatchDelete = () => {
-    if (!batchSelectedUsers.length) return;
-    setDeleteTargets(batchSelectedUsers);
-    setDeleteConfirm("");
-    setDeleteWithData(false);
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
-
-  const executeDelete = async () => {
+  const deleteUsers = async () => {
     const elegiveis = batchSummary.elegiveis;
     if (!elegiveis.length) {
       setDeleteError("Nenhuma conta selecionada está elegível para exclusão.");
@@ -487,10 +713,9 @@ export function AdminUserOperations({
       let rawResult: RespostaExclusaoApi;
 
       if (elegiveis.length === 1 && deleteWithData) {
-        const alvo = elegiveis[0];
         rawResult = await adminAcao("user_delete_forced", {
-          user_id: alvo.id,
-          confirmar_email: alvo.email,
+          user_id: elegiveis[0].id,
+          confirmar_email: elegiveis[0].email,
         });
       } else if (elegiveis.length === 1) {
         rawResult = await adminAcao("user_delete", {
@@ -505,38 +730,29 @@ export function AdminUserOperations({
       }
 
       const summary = resumirRespostaExclusao(rawResult);
-
       for (const msg of summary.mensagensSucesso) toast.success(msg);
       for (const msg of summary.mensagensAviso) toast.warning(msg);
       for (const msg of summary.mensagensErro) toast.error(msg);
 
       if (summary.deleted > 0) {
         const removedSet = new Set(
-          summary.deletedIds.length
-            ? summary.deletedIds
-            : elegiveis.map((u) => u.id),
+          summary.deletedIds.length ? summary.deletedIds : elegiveis.map((u) => u.id),
         );
-        setBatchSelected((curr) => new Set([...curr].filter((id) => !removedSet.has(id))));
-        if (selectedUser && removedSet.has(selectedUser.id)) {
-          const nextUser = usuarios.find((u) => !removedSet.has(u.id)) ?? null;
-          setSelectedUserId(nextUser?.id ?? null);
-          setMobileShowProfile(false);
-        }
+        setSelected((current) => new Set([...current].filter((id) => !removedSet.has(id))));
         setDeleteOpen(false);
         setDeleteTargets([]);
         setDeleteConfirm("");
         setDeleteWithData(false);
         onMudou();
       } else {
-        // Mantém o modal aberto com o motivo exato para que o administrador possa agir ou corrigir
-        const firstReason =
+        setDeleteError(
           summary.mensagensErro[0] ??
-          summary.mensagensAviso[0] ??
-          "Nenhuma conta pôde ser excluída.";
-        setDeleteError(firstReason);
+            summary.mensagensAviso[0] ??
+            "Nenhuma conta pôde ser excluída.",
+        );
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Erro ao processar a exclusão.";
+      const msg = error instanceof Error ? error.message : "Erro ao processar exclusão.";
       setDeleteError(msg);
       toast.error(msg);
     } finally {
@@ -592,48 +808,39 @@ export function AdminUserOperations({
 
   return (
     <div className="space-y-5">
-      {/* Cabeçalho com glow laranja discreto */}
-      <div className="relative overflow-hidden rounded-2xl border border-[#20242E] bg-[#12141A] p-6 shadow-xl">
+      {/* LINHA 01 — Cabeçalho com glow laranja moderado */}
+      <div className="relative overflow-hidden rounded-2xl border border-[#20242E] bg-[#12141A] p-5 sm:p-6 shadow-xl">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-12 -top-16 h-48 w-96 rounded-full bg-[#F97316]/15 blur-3xl"
         />
         <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#F97316]/35 bg-[#F97316]/15 text-[#F97316]">
-              <Users className="h-6 w-6" />
-            </span>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F97316]">
-                Operação da plataforma
-              </p>
-              <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-                Todos os usuários
-              </h1>
-              <p className="mt-1 text-xs text-slate-400 sm:text-sm">
-                Diretório de contas, planos, consumo real de APIs e conexões WhatsApp.
-              </p>
+          <div>
+            <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[#F97316]">
+              <Activity className="h-3.5 w-3.5" />
+              Operação da plataforma
+            </p>
+            <div className="flex items-start gap-3.5">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#F97316]/35 bg-[#F97316]/15 text-[#F97316]">
+                <Users className="h-5 w-5" />
+              </span>
+              <div>
+                <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                  Todos os usuários
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-400 sm:text-sm">
+                  Acompanhe planos, consumo real de APIs, cotas mensais e conexões WhatsApp por
+                  conta.
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowAnalytics((v) => !v)}
-              className={cn(
-                "inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors",
-                showAnalytics
-                  ? "border-[#F97316] bg-[#F97316]/15 text-white"
-                  : "border-[#232732] bg-[#161820] text-slate-200 hover:border-[#F97316]/40 hover:text-white",
-              )}
-            >
-              <BarChart3 className="h-4 w-4 text-[#F97316]" />
-              {showAnalytics ? "Ocultar análise" : "Ver análise"}
-            </button>
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={exportCsv}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#232732] bg-[#161820] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-[#F97316]/40 hover:text-white"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#232732] bg-[#161820] px-4 text-xs font-semibold text-slate-200 transition-colors hover:border-[#F97316]/40 hover:text-white"
             >
               <Download className="h-4 w-4 text-slate-400" />
               Exportar
@@ -641,7 +848,7 @@ export function AdminUserOperations({
             <button
               type="button"
               onClick={() => setAddOpen(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#F97316] px-4 text-xs font-bold text-black shadow-lg shadow-[#F97316]/20 transition-colors hover:bg-[#FB923C]"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#F97316] px-4 text-xs font-bold text-black shadow-lg shadow-[#F97316]/25 transition-colors hover:bg-[#FB923C]"
             >
               <Plus className="h-4 w-4" />
               Adicionar usuário
@@ -650,55 +857,107 @@ export function AdminUserOperations({
         </div>
       </div>
 
-      {/* 4 Indicadores Superiores Compactos (1 linha) */}
+      {/* LINHA 02 — Quatro Indicadores Superiores */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCompactCard
-          icon={Users}
-          label="Usuários cadastrados"
-          value={String(usuarios.length)}
-          detail={`${liberatedCount} liberados · ${usuarios.filter((u) => u.is_super_admin).length} admin(s)`}
-          accent="orange"
-        />
-        <KpiCompactCard
-          icon={Clock3}
-          label="Contas pendentes"
-          value={String(pendingCount)}
-          detail={pendingCount > 0 ? "Aguardando liberação de acesso" : "Nenhuma conta pendente"}
-          accent="amber"
-        />
-        <KpiCompactCard
-          icon={CircleDollarSign}
-          label="Custo de APIs no mês"
-          value={usd(totalMonthCost)}
-          detail={`${usd(totalTodayCost)} hoje`}
-          accent="purple"
-        />
-        <KpiCompactCard
-          icon={MessageCircle}
-          label="Conexões WhatsApp ativas"
-          value={`${connectedWa} / ${totalWa}`}
-          detail={totalWa > 0 ? `${Math.round((connectedWa / totalWa) * 100)}% conectadas` : "Nenhuma instância"}
-          accent="emerald"
-        />
+        {/* Card 01 - CUSTO HOJE */}
+        <div className="flex items-center justify-between rounded-2xl border border-[#F97316]/30 bg-gradient-to-br from-[#F97316]/10 via-[#12141A] to-[#12141A] p-4 shadow-lg">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              CUSTO HOJE
+            </p>
+            <p className="mt-1.5 text-2xl font-bold tracking-tight text-white tabular-nums">
+              {usd(totalTodayCost)}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-400">
+              {resumo?.usuarios_com_custo_hoje
+                ? `${resumo.usuarios_com_custo_hoje} conta(s) com consumo hoje`
+                : "Sem variação anterior disponível"}
+            </p>
+          </div>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F97316]/35 bg-[#F97316]/15 text-[#F97316]">
+            <Coins className="h-5 w-5" />
+          </span>
+        </div>
+
+        {/* Card 02 - CUSTO NO MÊS */}
+        <div className="flex items-center justify-between rounded-2xl border border-purple-500/30 bg-gradient-to-br from-purple-500/10 via-[#12141A] to-[#12141A] p-4 shadow-lg">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              CUSTO NO MÊS
+            </p>
+            <p className="mt-1.5 text-2xl font-bold tracking-tight text-white tabular-nums">
+              {usd(totalMonthCost)}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-400">Ciclo mensal atual</p>
+          </div>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-500/35 bg-purple-500/15 text-purple-300">
+            <Calendar className="h-5 w-5" />
+          </span>
+        </div>
+
+        {/* Card 03 - WHATSAPP CONECTADO */}
+        <div className="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-[#12141A] to-[#12141A] p-4 shadow-lg">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              WHATSAPP CONECTADO
+            </p>
+            <p className="mt-1.5 text-2xl font-bold tracking-tight text-white tabular-nums">
+              {connectedWa} / {totalWa}
+            </p>
+            <p className="mt-1 text-[11px] text-emerald-400 font-medium">
+              {waPercent.replace(".", ",")}% das contas
+            </p>
+          </div>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-400">
+            <MessageCircle className="h-5 w-5" />
+          </span>
+        </div>
+
+        {/* Card 04 - BASE CADASTRADA */}
+        <div className="flex items-center justify-between rounded-2xl border border-sky-500/30 bg-gradient-to-br from-sky-500/10 via-[#12141A] to-[#12141A] p-4 shadow-lg">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              BASE CADASTRADA
+            </p>
+            <p className="mt-1.5 text-2xl font-bold tracking-tight text-white tabular-nums">
+              {usuarios.length}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-400">
+              {pendingCount} conta{pendingCount === 1 ? "" : "s"} pendente{pendingCount === 1 ? "" : "s"}
+            </p>
+          </div>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-500/15 text-sky-400">
+            <Database className="h-5 w-5" />
+          </span>
+        </div>
       </div>
 
-      {/* Painel Expansível: Ver análise (recolhido por padrão) */}
-      {showAnalytics && (
-        <div className="grid gap-4 rounded-2xl border border-[#20242E] bg-[#12141A] p-5 lg:grid-cols-[1.5fr_1fr]">
-          <div>
-            <h2 className="text-sm font-bold text-white">Análise de consumo (últimos 14 dias)</h2>
-            <p className="text-xs text-slate-400">
-              Custo real atribuído por dia em todas as organizações.
-            </p>
-            <div className="mt-4">
-              {resumo?.serie_14d?.some((item) => item.custo_usd > 0) ? (
+      {/* LINHA 03 — Análise de Consumo + Uso da Plataforma */}
+      <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
+        {/* Painel Esquerdo: Análise de consumo */}
+        <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 shadow-xl">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#F97316]/30 bg-[#F97316]/10 text-[#F97316]">
+              <BarChart3 className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-white">Análise de consumo</h2>
+              <p className="text-xs text-slate-400">
+                Tendência dos últimos 14 dias e maiores consumidores do mês.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-5 md:grid-cols-[1.45fr_1fr] md:items-center">
+            <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
+              {resumo?.serie_14d?.length ? (
                 <ChartContainer
                   config={{ custo: { label: "Custo", color: "#F97316" } }}
-                  className="h-52 w-full"
+                  className="h-44 w-full"
                 >
-                  <AreaChart data={resumo.serie_14d} margin={{ left: 4, right: 12 }}>
+                  <AreaChart data={resumo.serie_14d} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
                     <defs>
-                      <linearGradient id="admin-user-cost-orange" x1="0" y1="0" x2="0" y2="1">
+                      <linearGradient id="prompt59-cost-grad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#F97316" stopOpacity={0.35} />
                         <stop offset="95%" stopColor="#F97316" stopOpacity={0} />
                       </linearGradient>
@@ -710,13 +969,15 @@ export function AdminUserOperations({
                       tickLine={false}
                       axisLine={false}
                       stroke="#64748B"
+                      fontSize={10}
                     />
                     <YAxis
-                      tickFormatter={(value) => `$${Number(value).toFixed(2)}`}
-                      width={52}
+                      tickFormatter={(value) => `US$ ${Number(value).toFixed(0)}`}
+                      width={46}
                       tickLine={false}
                       axisLine={false}
                       stroke="#64748B"
+                      fontSize={10}
                     />
                     <ChartTooltip
                       content={<ChartTooltipContent formatter={(value) => usd(Number(value))} />}
@@ -726,99 +987,139 @@ export function AdminUserOperations({
                       dataKey="custo_usd"
                       name="custo"
                       stroke="#F97316"
-                      fill="url(#admin-user-cost-orange)"
+                      fill="url(#prompt59-cost-grad)"
                       strokeWidth={2}
                     />
                   </AreaChart>
                 </ChartContainer>
               ) : (
-                <p className="flex h-52 items-center justify-center rounded-xl border border-[#1E222A] bg-[#0E1015] text-xs text-slate-400">
-                  Sem custo de API registrado nos últimos 14 dias.
+                <p className="flex h-44 items-center justify-center text-xs text-slate-400">
+                  Sem série de consumo nos últimos 14 dias.
                 </p>
               )}
             </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <Trophy className="h-3.5 w-3.5 text-[#F97316]" />
+                Top consumidores (mês)
+              </div>
+              <div className="space-y-1.5">
+                {topConsumers.map((user, idx) => (
+                  <button
+                    key={user.id}
+                    type="button"
+                    onClick={() => setDetailUser(user)}
+                    className="flex w-full items-center gap-2.5 rounded-xl border border-[#1E222A] bg-[#0E1015] px-3 py-2 text-left transition-colors hover:border-[#F97316]/40 hover:bg-[#161820]"
+                  >
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1E222A] text-[10px] font-bold text-slate-300">
+                      {idx + 1}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-white">
+                      {user.full_name || user.email.split("@")[0]}
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-slate-200 tabular-nums">
+                      {usd(user.operacao.custo_mes_usd)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Painel Direito: Uso da plataforma (Donut) */}
+        <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 shadow-xl">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#F97316]/30 bg-[#F97316]/10 text-[#F97316]">
+              <Database className="h-4.5 w-4.5" />
+            </span>
+            <h2 className="text-sm font-bold text-white">Uso da plataforma</h2>
           </div>
 
-          <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-4">
-            <h3 className="text-sm font-bold text-white">Top consumidores do mês</h3>
-            <p className="text-xs text-slate-400">Selecione uma conta para abrir a ficha.</p>
-            <div className="mt-3 space-y-1.5">
-              {topConsumers.map((u, idx) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedUserId(u.id);
-                    setMobileShowProfile(true);
-                  }}
-                  className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:border-[#232732] hover:bg-[#161820]"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F97316]/15 text-[11px] font-bold text-[#F97316]">
-                    {idx + 1}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold text-white">
-                      {u.full_name || u.email}
+          <div className="mt-4 flex flex-col items-center gap-5 sm:flex-row">
+            <div className="relative h-40 w-40 shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={donutData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={48}
+                    outerRadius={68}
+                    paddingAngle={3}
+                    stroke="none"
+                  >
+                    {donutData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-2xl font-bold text-white tabular-nums">
+                  {usuarios.length}
+                </span>
+                <span className="text-[11px] text-slate-400">Usuários</span>
+              </div>
+            </div>
+
+            <div className="w-full flex-1 space-y-2.5 text-xs">
+              {donutData.map((item) => (
+                <div key={item.name} className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="text-slate-300">{item.name}</span>
+                  </div>
+                  <span className="font-semibold text-white tabular-nums">
+                    {item.value}{" "}
+                    <span className="font-normal text-slate-400">
+                      ({item.pct.replace(".", ",")}%)
                     </span>
-                    <span className="block truncate text-[11px] text-slate-400">
-                      {u.operacao.requisicoes_mes} requisições
-                    </span>
                   </span>
-                  <span className="text-xs font-bold text-white tabular-nums">
-                    {usd(u.operacao.custo_mes_usd)}
-                  </span>
-                </button>
+                </div>
               ))}
             </div>
           </div>
         </div>
-      )}
+      </div>
 
-      {/* Duas Áreas: Diretório à esquerda + Ficha individual à direita */}
-      <div className="grid items-start gap-5 lg:grid-cols-[400px_minmax(0,1fr)] xl:grid-cols-[430px_minmax(0,1fr)]">
-        {/* ÁREA ESQUERDA: Diretório de usuários */}
-        <section
-          aria-label="Diretório de usuários"
-          className={cn(
-            "rounded-2xl border border-[#20242E] bg-[#12141A] shadow-xl overflow-hidden",
-            mobileShowProfile && "hidden lg:block",
-          )}
-        >
-          {/* Topo do Diretório: Busca, Filtros, Contagem e Lote */}
-          <div className="space-y-3 border-b border-[#1E222A] p-4">
-            <div className="flex items-center justify-between gap-2">
+      {/* LINHA 04 — Contas da plataforma (Tabela Completa) */}
+      <div className="rounded-2xl border border-[#20242E] bg-[#12141A] shadow-xl overflow-hidden">
+        <div className="border-b border-[#1E222A] p-5">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#F97316]/30 bg-[#F97316]/10 text-[#F97316]">
+                <Users className="h-4.5 w-4.5" />
+              </span>
               <div>
-                <h2 className="text-sm font-bold text-white">Diretório de usuários</h2>
-                <p className="text-[11px] text-slate-400">
-                  {filtered.length} de {usuarios.length} contas
+                <h2 className="text-sm font-bold text-white">Contas da plataforma</h2>
+                <p className="text-xs text-slate-400">
+                  Consulte cada conta, acompanhe recursos e gerencie acessos com segurança.
                 </p>
               </div>
-              {batchSelectedUsers.length > 0 && (
-                <button
-                  type="button"
-                  onClick={openBatchDelete}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 hover:bg-red-500/25"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Excluir ({batchSelectedUsers.length})
-                </button>
-              )}
             </div>
 
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder="Buscar por nome, e-mail ou organização..."
-                className="h-9 w-full rounded-lg border border-[#232732] bg-[#0B0C0E] pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none"
-              />
-            </div>
+            {/* Filtros superiores */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-60">
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Buscar nome, e-mail ou organização..."
+                  className="h-9 w-full rounded-lg border border-[#232732] bg-[#0B0C0E] pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none"
+                />
+              </div>
 
-            <div className="grid grid-cols-2 gap-2">
               <select
                 value={planFilter}
                 onChange={(e) => {
@@ -826,7 +1127,7 @@ export function AdminUserOperations({
                   setCurrentPage(1);
                 }}
                 aria-label="Filtrar por plano"
-                className="h-8 rounded-lg border border-[#232732] bg-[#0E1015] px-2.5 text-[11px] text-slate-200 focus:border-[#F97316] focus:outline-none"
+                className="h-9 rounded-lg border border-[#232732] bg-[#161820] px-3 text-xs text-slate-200 focus:border-[#F97316] focus:outline-none"
               >
                 <option value="todos">Todos os planos</option>
                 {planOptions.map((name) => (
@@ -837,555 +1138,345 @@ export function AdminUserOperations({
               </select>
 
               <select
-                value={statusFilter}
+                value={pageSize}
                 onChange={(e) => {
-                  setStatusFilter(e.target.value as StatusFilter);
+                  setPageSize(Number(e.target.value) as (typeof PAGE_SIZE_OPTIONS)[number]);
                   setCurrentPage(1);
                 }}
-                aria-label="Filtrar por status"
-                className="h-8 rounded-lg border border-[#232732] bg-[#0E1015] px-2.5 text-[11px] text-slate-200 focus:border-[#F97316] focus:outline-none"
+                aria-label="Registros por página"
+                className="h-9 rounded-lg border border-[#232732] bg-[#161820] px-3 text-xs text-slate-200 focus:border-[#F97316] focus:outline-none"
               >
-                <option value="todos">Todos os status</option>
-                <option value="liberados">Liberados</option>
-                <option value="pendentes">Pendentes</option>
-                <option value="com_custo">Com custo no mês</option>
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size} por página
+                  </option>
+                ))}
               </select>
-            </div>
 
-            {selectableInPage.length > 0 && (
-              <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-400 cursor-pointer">
-                <Checkbox
-                  checked={allPageSelected}
-                  onCheckedChange={(c) => toggleAllPage(c === true)}
-                  aria-label="Selecionar contas elegíveis desta página"
-                />
-                <span>Selecionar elegíveis desta página ({selectableInPage.length})</span>
-              </label>
-            )}
+              <button
+                type="button"
+                onClick={() => setShowFiltersBar((v) => !v)}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors",
+                  showFiltersBar || statusFilter !== "todos"
+                    ? "border-[#F97316] bg-[#F97316]/15 text-white"
+                    : "border-[#232732] bg-[#161820] text-slate-200 hover:border-[#F97316]/40",
+                )}
+              >
+                <Filter className="h-3.5 w-3.5 text-[#F97316]" />
+                Filtros
+              </button>
+            </div>
           </div>
 
-          {/* Lista compacta */}
-          <div className="divide-y divide-[#1E222A] max-h-[660px] overflow-y-auto">
-            {paginatedUsers.map((user) => {
-              const isSelected = selectedUser?.id === user.id;
-              const eligibility = avaliarElegibilidadeExclusao(user, actorId);
-              const initial = (user.full_name || user.email).slice(0, 1).toUpperCase();
-              const planName = user.plano_nome || user.plan || "Sem plano";
-
-              return (
-                <div
-                  key={user.id}
-                  className={cn(
-                    "flex items-start gap-2.5 px-3.5 py-3 transition-colors",
-                    isSelected
-                      ? "border-l-2 border-[#F97316] bg-[#F97316]/10"
-                      : "hover:bg-[#161820]/80",
-                  )}
-                >
-                  <div className="pt-1">
-                    <Checkbox
-                      disabled={!eligibility.elegivel}
-                      checked={batchSelected.has(user.id)}
-                      onCheckedChange={(c) => toggleBatch(user.id, c === true)}
-                      aria-label={`Selecionar ${user.email} para lote`}
-                      title={eligibility.motivoBloqueio ?? "Selecionar para exclusão em lote"}
-                    />
-                  </div>
-
+          {(showFiltersBar || selectedUsers.length > 0) && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#1E222A] pt-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["todos", "Todos"],
+                    ["liberados", "Liberados"],
+                    ["pendentes", "Pendentes"],
+                    ["com_custo", "Com custo no mês"],
+                  ] as const
+                ).map(([key, label]) => (
                   <button
+                    key={key}
                     type="button"
                     onClick={() => {
-                      setSelectedUserId(user.id);
-                      setMobileShowProfile(true);
+                      setStatusFilter(key);
+                      setCurrentPage(1);
                     }}
-                    className="flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none"
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-[11px] font-medium transition-colors",
+                      statusFilter === key
+                        ? "border-[#F97316] bg-[#F97316]/20 text-white"
+                        : "border-[#232732] bg-[#0E1015] text-slate-400 hover:text-white",
+                    )}
                   >
-                    <span
-                      className={cn(
-                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                        isSelected
-                          ? "bg-[#F97316] text-black"
-                          : "border border-[#232732] bg-[#161820] text-slate-200",
-                      )}
-                    >
-                      {initial}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-xs font-semibold text-white">
-                          {user.full_name || user.email.split("@")[0]}
-                        </p>
-                        <StatusPill user={user} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {selectedUsers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openBulkDelete}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/25"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir selecionadas ({selectedUsers.length})
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Tabela 8 colunas com rolagem horizontal interna em telas menores */}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-[#1E222A] bg-[#0E1015] text-[11px] font-semibold text-slate-400">
+                <th className="w-10 px-4 py-3">
+                  <Checkbox
+                    checked={allSelected}
+                    disabled={selectable.length === 0}
+                    onCheckedChange={(checked) => toggleAll(checked === true)}
+                    aria-label="Selecionar contas elegíveis desta página"
+                  />
+                </th>
+                <th className="px-3 py-3">Usuário</th>
+                <th className="px-3 py-3">Plano e status</th>
+                <th className="px-3 py-3">Uso mensal</th>
+                <th className="px-3 py-3">API</th>
+                <th className="px-3 py-3">WhatsApp</th>
+                <th className="px-3 py-3">Atividade</th>
+                <th className="px-4 py-3 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1E222A]">
+              {paginatedUsers.map((user) => {
+                const plan = userPlan(user, planos);
+                const eligibility = avaliarElegibilidadeExclusao(user, actorId);
+                const leadLimit = user.leads_override ?? plan?.limite_leads;
+                const siteLimit = user.sites_override ?? plan?.limite_sites;
+                const initial = (user.full_name || user.email).slice(0, 1).toUpperCase();
+
+                return (
+                  <tr key={user.id} className="transition-colors hover:bg-[#161820]/70">
+                    <td className="px-4 py-3.5 align-middle">
+                      <Checkbox
+                        disabled={!eligibility.elegivel}
+                        checked={selected.has(user.id)}
+                        onCheckedChange={(checked) => toggle(user.id, checked === true)}
+                        aria-label={`Selecionar ${user.email}`}
+                        title={eligibility.motivoBloqueio ?? "Selecionar para exclusão em lote"}
+                      />
+                    </td>
+
+                    {/* Usuário */}
+                    <td className="px-3 py-3.5 align-middle">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#F97316]/30 bg-[#F97316]/15 font-bold text-[#F97316]">
+                          {initial}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="max-w-56 truncate font-semibold text-white">
+                            {user.full_name || user.email.split("@")[0]}
+                          </p>
+                          <p className="max-w-56 truncate text-[11px] text-slate-400">
+                            {user.email}
+                          </p>
+                        </div>
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-400">{user.email}</p>
-                      <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-500">
-                        <span className="truncate">{user.org_nome || "Sem organização"}</span>
-                        <span className="shrink-0 rounded bg-[#161820] px-1.5 py-0.5 text-slate-300">
-                          {planName}
+                    </td>
+
+                    {/* Plano e status */}
+                    <td className="px-3 py-3.5 align-middle">
+                      <div className="space-y-1.5">
+                        <p className="font-medium text-white">
+                          {user.plano_nome || user.plan || "Sem plano"}
+                        </p>
+                        <StatusBadge user={user} />
+                      </div>
+                    </td>
+
+                    {/* Uso mensal */}
+                    <td className="px-3 py-3.5 align-middle">
+                      <div className="min-w-40 space-y-1.5">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-slate-400">Leads</span>
+                          <span className="font-medium text-white tabular-nums">
+                            {compact(user.operacao.consumo_mes.leads)} / {compact(leadLimit)}
+                          </span>
+                        </div>
+                        <Progress
+                          value={usagePercent(user.operacao.consumo_mes.leads, leadLimit)}
+                          className="h-1.5 bg-[#1E222A]"
+                        />
+                        <div className="flex gap-2.5 text-[10px] text-slate-400">
+                          <span>
+                            {user.operacao.consumo_mes.sites}/{compact(siteLimit)} sites
+                          </span>
+                          <span>
+                            {user.operacao.consumo_mes.campanhas}/{compact(plan?.limite_campanhas)}{" "}
+                            campanhas
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* API */}
+                    <td className="px-3 py-3.5 align-middle whitespace-nowrap">
+                      <p className="font-semibold text-white tabular-nums">
+                        {usd(user.operacao.custo_hoje_usd)} hoje
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+                        {usd(user.operacao.custo_mes_usd)} · {user.operacao.requisicoes_mes} req.
+                      </p>
+                    </td>
+
+                    {/* WhatsApp */}
+                    <td className="px-3 py-3.5 align-middle">
+                      <p className="font-medium text-white tabular-nums">
+                        {user.operacao.whatsapp.conectados}/{user.operacao.whatsapp.total} conectados
+                      </p>
+                      <p className="mt-0.5 max-w-36 truncate text-[11px] text-slate-400">
+                        {user.operacao.whatsapp.numeros
+                          .map((item) => item.numero)
+                          .filter(Boolean)
+                          .join(", ") || "Nenhum número"}
+                      </p>
+                    </td>
+
+                    {/* Atividade */}
+                    <td className="px-3 py-3.5 align-middle">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "h-2 w-2 shrink-0 rounded-full",
+                            user.operacao.ultima_atividade ? "bg-emerald-400" : "bg-slate-600",
+                          )}
+                        />
+                        <span className="text-[11px] text-slate-300">
+                          {formatDate(user.operacao.ultima_atividade?.em)}
                         </span>
                       </div>
-                    </div>
-                  </button>
-                </div>
-              );
-            })}
+                    </td>
 
-            {!paginatedUsers.length && (
-              <p className="px-4 py-12 text-center text-xs text-slate-400">
-                Nenhum usuário encontrado com esses filtros.
-              </p>
-            )}
-          </div>
+                    {/* Ações */}
+                    <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailUser(user)}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#232732] bg-[#161820] px-2.5 text-[11px] font-medium text-slate-200 transition-colors hover:border-[#F97316]/50 hover:text-white"
+                        >
+                          Detalhes
+                          <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                        </button>
 
-          {/* Paginação */}
-          <div className="flex items-center justify-between border-t border-[#1E222A] bg-[#0E1015] px-4 py-3 text-[11px] text-slate-400">
-            <span>
+                        {!user.is_super_admin && (
+                          <button
+                            type="button"
+                            onClick={() => openEditPlan(user)}
+                            title="Editar plano e cotas"
+                            aria-label={`Editar ${user.email}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#232732] bg-[#161820] text-slate-300 hover:border-[#F97316]/50 hover:text-white"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={!eligibility.elegivel || rowBusy === user.id}
+                          onClick={() => deleteSingleUser(user)}
+                          aria-label={`Excluir conta de ${user.email}`}
+                          title={eligibility.motivoBloqueio ?? "Excluir conta"}
+                          className={cn(
+                            "inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors",
+                            eligibility.elegivel
+                              ? "border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25"
+                              : "cursor-not-allowed border-[#232732] bg-[#161820] text-slate-600 opacity-50",
+                          )}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Mais ações para ${user.email}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#232732] bg-[#161820] text-slate-300 hover:border-[#F97316]/50 hover:text-white"
+                            >
+                              <MoreHorizontal className="h-3.5 w-3.5" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="end"
+                            className="border-[#232732] bg-[#12141A] text-slate-200"
+                          >
+                            <DropdownMenuItem onClick={() => setDetailUser(user)}>
+                              Ver detalhes completos
+                            </DropdownMenuItem>
+                            {!user.is_super_admin && (
+                              <DropdownMenuItem onClick={() => openEditPlan(user)}>
+                                Editar plano e cotas
+                              </DropdownMenuItem>
+                            )}
+                            {!user.is_super_admin &&
+                              (user.acesso_liberado ? (
+                                <DropdownMenuItem
+                                  onClick={() => changeAccess(user, false)}
+                                  className="text-amber-300"
+                                >
+                                  <Lock className="mr-2 h-3.5 w-3.5" />
+                                  Bloquear acesso
+                                </DropdownMenuItem>
+                              ) : (
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setAccessUser(user);
+                                    setAccessPlanId(user.plano_id ?? activePlans[0]?.id ?? "");
+                                  }}
+                                  className="text-emerald-400"
+                                >
+                                  <Unlock className="mr-2 h-3.5 w-3.5" />
+                                  Liberar acesso
+                                </DropdownMenuItem>
+                              ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {!paginatedUsers.length && (
+                <tr>
+                  <td colSpan={8} className="px-5 py-12 text-center text-xs text-slate-400">
+                    Nenhum usuário encontrado com esses filtros.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Rodapé da tabela: Paginação */}
+        <div className="flex flex-col gap-3 border-t border-[#1E222A] bg-[#0E1015] px-5 py-3 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            Exibindo {visibleStart}–{visibleEnd} de {filtered.length} filtrados · {usuarios.length}{" "}
+            no total.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setCurrentPage((value) => Math.max(1, value - 1))}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#232732] bg-[#161820] px-3 text-xs font-medium text-slate-200 hover:border-[#F97316]/40 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Anterior
+            </button>
+            <span className="min-w-24 text-center text-xs font-semibold text-white">
               Página {page} de {totalPages}
             </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="inline-flex h-7 items-center gap-1 rounded border border-[#232732] bg-[#161820] px-2 text-slate-200 hover:border-[#F97316]/40 disabled:opacity-40"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                Anterior
-              </button>
-              <button
-                type="button"
-                disabled={page >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex h-7 items-center gap-1 rounded border border-[#232732] bg-[#161820] px-2 text-slate-200 hover:border-[#F97316]/40 disabled:opacity-40"
-              >
-                Próxima
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setCurrentPage((value) => Math.min(totalPages, value + 1))}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#F97316] px-3 text-xs font-bold text-black hover:bg-[#FB923C] disabled:opacity-40"
+            >
+              Próxima
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
           </div>
-        </section>
-
-        {/* ÁREA DIREITA: Ficha individual do usuário */}
-        <section
-          aria-label="Ficha do usuário"
-          className={cn(
-            "space-y-4",
-            !mobileShowProfile && "hidden lg:block",
-          )}
-        >
-          {!selectedUser ? (
-            <div className="rounded-2xl border border-dashed border-[#262B36] bg-[#12141A] p-12 text-center">
-              <UserRound className="mx-auto h-8 w-8 text-slate-500" />
-              <p className="mt-3 text-sm font-semibold text-white">Selecione um usuário</p>
-              <p className="mt-1 text-xs text-slate-400">
-                Escolha uma conta no diretório à esquerda para visualizar a ficha completa.
-              </p>
-            </div>
-          ) : (
-            <>
-              {/* Botão Voltar no Mobile */}
-              <button
-                type="button"
-                onClick={() => setMobileShowProfile(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#232732] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-slate-200 lg:hidden"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Voltar ao diretório
-              </button>
-
-              {/* Card Cabeçalho + Ações da Ficha */}
-              <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 shadow-xl">
-                <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                  <div className="flex items-start gap-3.5 min-w-0">
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#F97316]/35 bg-[#F97316]/15 text-base font-bold text-[#F97316]">
-                      {(selectedUser.full_name || selectedUser.email).slice(0, 1).toUpperCase()}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="truncate text-lg font-bold text-white">
-                          {selectedUser.full_name || selectedUser.email.split("@")[0]}
-                        </h2>
-                        <StatusPill user={selectedUser} />
-                      </div>
-                      <p className="truncate text-xs text-slate-300">{selectedUser.email}</p>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                        {selectedUser.org_nome || "Sem organização"} · cadastrado em{" "}
-                        {formatDate(selectedUser.created_at)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Ações permitidas */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {!selectedUser.is_super_admin && (
-                      <button
-                        type="button"
-                        onClick={() => openEditPlan(selectedUser)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#232732] bg-[#161820] px-3 text-xs font-medium text-slate-200 hover:border-[#F97316]/40 hover:text-white"
-                      >
-                        <Pencil className="h-3.5 w-3.5 text-[#F97316]" />
-                        Editar plano e cotas
-                      </button>
-                    )}
-
-                    {!selectedUser.is_super_admin &&
-                      (selectedUser.acesso_liberado ? (
-                        <button
-                          type="button"
-                          disabled={rowBusy === selectedUser.id}
-                          onClick={() => changeAccess(selectedUser, false)}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
-                        >
-                          {rowBusy === selectedUser.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <ShieldAlert className="h-3.5 w-3.5" />
-                          )}
-                          Bloquear conta
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={rowBusy === selectedUser.id}
-                          onClick={() => {
-                            setAccessUser(selectedUser);
-                            setAccessPlanId(
-                              selectedUser.plano_id ?? activePlans[0]?.id ?? "",
-                            );
-                          }}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#F97316] px-3 text-xs font-bold text-black hover:bg-[#FB923C] disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Liberar conta
-                        </button>
-                      ))}
-
-                    <button
-                      type="button"
-                      disabled={!selectedEligibility?.elegivel || rowBusy === selectedUser.id}
-                      onClick={() => openSingleDelete(selectedUser)}
-                      aria-label={`Excluir conta de ${selectedUser.email}`}
-                      title={
-                        selectedEligibility?.motivoBloqueio ?? "Excluir conta de usuário"
-                      }
-                      className={cn(
-                        "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors",
-                        selectedEligibility?.elegivel
-                          ? "border-red-500/40 bg-red-500/15 text-red-300 hover:bg-red-500/25"
-                          : "cursor-not-allowed border-[#232732] bg-[#161820] text-slate-500 opacity-70",
-                      )}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Excluir conta
-                    </button>
-                  </div>
-                </div>
-
-                {selectedEligibility && !selectedEligibility.elegivel && (
-                  <p className="mt-3 flex items-center gap-2 rounded-xl border border-[#232732] bg-[#0E1015] px-3.5 py-2 text-[11px] text-slate-300">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#F97316]" />
-                    <span>
-                      <strong>Proteção ativa:</strong> {selectedEligibility.motivoBloqueio}
-                    </span>
-                  </p>
-                )}
-              </div>
-
-              {/* Bloco 1: Identificação + Bloco 2: Plano e assinatura */}
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                    <UserRound className="h-4 w-4 text-[#F97316]" />
-                    Identificação
-                  </h3>
-                  <dl className="mt-3 space-y-2 text-xs">
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Nome</dt>
-                      <dd className="font-medium text-white text-right truncate">
-                        {selectedUser.full_name || "Não informado"}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">E-mail</dt>
-                      <dd className="font-medium text-white text-right truncate">
-                        {selectedUser.email}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Organização</dt>
-                      <dd className="font-medium text-white text-right truncate">
-                        {selectedUser.org_nome || "Sem organização"}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Perfil de acesso</dt>
-                      <dd className="font-medium text-white">
-                        {selectedUser.is_super_admin ? "Super Admin" : "Usuário"}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Data de cadastro</dt>
-                      <dd className="font-medium text-white">
-                        {formatDate(selectedUser.created_at)}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-slate-400">Status da conta</dt>
-                      <dd>
-                        <StatusPill user={selectedUser} />
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                    <SlidersHorizontal className="h-4 w-4 text-[#F97316]" />
-                    Plano e assinatura
-                  </h3>
-                  <dl className="mt-3 space-y-2 text-xs">
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Plano atual</dt>
-                      <dd className="font-semibold text-white">
-                        {selectedUser.plano_nome || selectedUser.plan || "Sem plano"}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Situação</dt>
-                      <dd className="font-medium text-white capitalize">
-                        {selectedUser.plan_status || (selectedUser.acesso_liberado ? "Ativo" : "Pendente")}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Franquia leads / sites</dt>
-                      <dd className="font-medium text-white">
-                        {compact(selectedUser.leads_override ?? selectedPlan?.limite_leads)} leads ·{" "}
-                        {compact(selectedUser.sites_override ?? selectedPlan?.limite_sites)} sites
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-[#1E222A] pb-1.5">
-                      <dt className="text-slate-400">Campanhas / WhatsApp</dt>
-                      <dd className="font-medium text-white">
-                        {compact(selectedPlan?.limite_campanhas)} camp. ·{" "}
-                        {compact(selectedPlan?.limite_whatsapp)} chips
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-slate-400">Fim do trial / vencimento</dt>
-                      <dd className="font-medium text-white">
-                        {selectedUser.trial_ends_at
-                          ? formatDate(selectedUser.trial_ends_at)
-                          : "Não informado"}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              </div>
-
-              {/* Bloco 3: Consumo */}
-              <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                    <CircleDollarSign className="h-4 w-4 text-[#F97316]" />
-                    Consumo e limites mensais
-                  </h3>
-                  {selectedUser.sites_bonus > 0 && (
-                    <span className="rounded-full border border-[#F97316]/40 bg-[#F97316]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#F97316]">
-                      +{selectedUser.sites_bonus} créditos bônus de site
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
-                    <p className="text-[11px] text-slate-400">Custo do dia</p>
-                    <p className="mt-1 text-base font-bold text-white tabular-nums">
-                      {usd(selectedUser.operacao.custo_hoje_usd)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
-                    <p className="text-[11px] text-slate-400">Custo do mês</p>
-                    <p className="mt-1 text-base font-bold text-white tabular-nums">
-                      {usd(selectedUser.operacao.custo_mes_usd)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
-                    <p className="text-[11px] text-slate-400">Requisições API</p>
-                    <p className="mt-1 text-base font-bold text-white tabular-nums">
-                      {selectedUser.operacao.requisicoes_mes.toLocaleString("pt-BR")}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3">
-                    <p className="text-[11px] text-slate-400">Sites / Campanhas</p>
-                    <p className="mt-1 text-base font-bold text-white tabular-nums">
-                      {selectedUser.operacao.consumo_mes.sites} /{" "}
-                      {selectedUser.operacao.consumo_mes.campanhas}
-                    </p>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5 flex justify-between text-xs text-slate-300">
-                    <span>Leads utilizados no mês</span>
-                    <span className="font-semibold tabular-nums">
-                      {compact(selectedUser.operacao.consumo_mes.leads)} /{" "}
-                      {compact(selectedUser.leads_override ?? selectedPlan?.limite_leads)}
-                    </span>
-                  </div>
-                  <Progress
-                    value={usagePercent(
-                      selectedUser.operacao.consumo_mes.leads,
-                      selectedUser.leads_override ?? selectedPlan?.limite_leads,
-                    )}
-                    className="h-2"
-                  />
-                </div>
-              </div>
-
-              {/* Bloco 4: WhatsApp + Bloco 5: Atividade e Credenciais */}
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                      <MessageCircle className="h-4 w-4 text-emerald-400" />
-                      WhatsApp
-                    </h3>
-                    <span className="text-xs font-semibold text-slate-300">
-                      {selectedUser.operacao.whatsapp.conectados}/
-                      {selectedUser.operacao.whatsapp.total} conectados
-                    </span>
-                  </div>
-                  <div className="mt-3 space-y-2">
-                    {selectedUser.operacao.whatsapp.numeros.length ? (
-                      selectedUser.operacao.whatsapp.numeros.map((num) => (
-                        <div
-                          key={num.id}
-                          className="flex items-center justify-between rounded-xl border border-[#1E222A] bg-[#0E1015] px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-white">{num.nome}</p>
-                            <p className="text-[11px] text-slate-400">
-                              {num.numero || "Número ainda não pareado"}
-                            </p>
-                          </div>
-                          <span
-                            className={cn(
-                              "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                              num.status === "conectado"
-                                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
-                                : "border-slate-600/40 bg-slate-800/60 text-slate-300",
-                            )}
-                          >
-                            {num.status}
-                          </span>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3 text-xs text-slate-400">
-                        Nenhuma instância WhatsApp configurada.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 space-y-3">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                    <Activity className="h-4 w-4 text-[#F97316]" />
-                    Atividade e consumo
-                  </h3>
-                  <div className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-3 text-xs">
-                    <p className="text-slate-400">Última atividade rastreada</p>
-                    <p className="mt-1 font-semibold text-white">
-                      {formatDate(selectedUser.operacao.ultima_atividade?.em)}
-                    </p>
-                    {selectedUser.operacao.ultima_atividade && (
-                      <p className="mt-0.5 text-[11px] text-slate-400">
-                        {serviceLabel(selectedUser.operacao.ultima_atividade.servico)} ·{" "}
-                        {selectedUser.operacao.ultima_atividade.acao}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-1.5">
-                    {selectedUser.operacao.servicos.length ? (
-                      selectedUser.operacao.servicos.map((svc) => (
-                        <div
-                          key={svc.service}
-                          className="flex items-center justify-between rounded-lg border border-[#1E222A] bg-[#0E1015] px-3 py-2 text-xs"
-                        >
-                          <span className="text-slate-300">{serviceLabel(svc.service)}</span>
-                          <span className="font-semibold text-white tabular-nums">
-                            {usd(svc.cost_usd)} · {svc.requests_count} req.
-                          </span>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-xs text-slate-400">
-                        Nenhum consumo de API registrado neste mês.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Gráfico de 14 dias da conta + Credenciais administrativas */}
-              <div className="rounded-2xl border border-[#20242E] bg-[#12141A] p-5 space-y-4">
-                <h3 className="text-sm font-bold text-white">Histórico de custo (14 dias)</h3>
-                {selectedUser.operacao.serie_14d.some((item) => item.custo_usd > 0) ? (
-                  <ChartContainer
-                    config={{ custo: { label: "Custo", color: "#F97316" } }}
-                    className="h-44 w-full"
-                  >
-                    <LineChart data={selectedUser.operacao.serie_14d} margin={{ left: 4, right: 12 }}>
-                      <CartesianGrid vertical={false} stroke="#1E222A" />
-                      <XAxis
-                        dataKey="data"
-                        tickFormatter={(value) => String(value).slice(5)}
-                        tickLine={false}
-                        axisLine={false}
-                        stroke="#64748B"
-                      />
-                      <YAxis
-                        tickFormatter={(value) => `$${Number(value).toFixed(2)}`}
-                        width={48}
-                        tickLine={false}
-                        axisLine={false}
-                        stroke="#64748B"
-                      />
-                      <ChartTooltip
-                        content={<ChartTooltipContent formatter={(value) => usd(Number(value))} />}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="custo_usd"
-                        name="custo"
-                        stroke="#F97316"
-                        strokeWidth={2}
-                        dot={false}
-                      />
-                    </LineChart>
-                  </ChartContainer>
-                ) : (
-                  <p className="rounded-xl border border-[#1E222A] bg-[#0E1015] p-4 text-center text-xs text-slate-400">
-                    Sem custo registrado nos últimos 14 dias para esta conta.
-                  </p>
-                )}
-
-                <div className="border-t border-[#1E222A] pt-4">
-                  <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300">
-                    <KeyRound className="h-3.5 w-3.5 text-[#F97316]" />
-                    Credenciais de acesso
-                  </div>
-                  <AdminUserCredentials
-                    key={selectedUser.id}
-                    userId={selectedUser.id}
-                    email={selectedUser.email}
-                    protegida={selectedUser.is_super_admin}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-        </section>
+        </div>
       </div>
 
       {/* Modal: Adicionar usuário */}
@@ -1566,7 +1657,7 @@ export function AdminUserOperations({
           </DialogHeader>
 
           {singleDeleteTarget ? (
-            <div className="space-y-3 rounded-xl border border-[#232732] bg-[#0E1015] p-3.5 text-xs">
+            <div className="space-y-2 rounded-xl border border-[#232732] bg-[#0E1015] p-3.5 text-xs">
               <div className="flex justify-between gap-2">
                 <span className="text-slate-400">Nome:</span>
                 <span className="font-semibold text-white">
@@ -1583,11 +1674,6 @@ export function AdminUserOperations({
                   {singleDeleteTarget.org_nome || "Sem organização"}
                 </span>
               </div>
-              {singleDeleteCheck?.temDadosHistoricos && (
-                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-200">
-                  Esta conta possui histórico operacional (leads, campanhas, buscas ou consumo).
-                </p>
-              )}
             </div>
           ) : (
             <div className="space-y-2 rounded-xl border border-[#232732] bg-[#0E1015] p-3.5 text-xs">
@@ -1649,7 +1735,7 @@ export function AdminUserOperations({
                 batchSummary.elegiveis.length === 0 ||
                 deleteConfirm.trim() !== "EXCLUIR"
               }
-              onClick={executeDelete}
+              onClick={deleteUsers}
             >
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Confirmar exclusão
@@ -1657,6 +1743,14 @@ export function AdminUserOperations({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal: Detalhes completos do usuário */}
+      <UserDetailsDialog
+        user={detailUser}
+        plan={detailUser ? userPlan(detailUser, planos) : undefined}
+        open={Boolean(detailUser)}
+        onOpenChange={(open) => !open && setDetailUser(null)}
+      />
     </div>
   );
 }

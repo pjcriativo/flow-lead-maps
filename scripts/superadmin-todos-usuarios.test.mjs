@@ -52,25 +52,18 @@ function makeUser(overrides = {}) {
   };
 }
 
-test("Prompt 57 UI: Layout de duas áreas (Diretório à esquerda + Ficha à direita) sem tabela antiga", () => {
-  assert.equal(uiSrc.includes("Diretório de usuários"), true);
-  assert.equal(uiSrc.includes("Ficha do usuário"), true);
-  assert.equal(uiSrc.includes("Voltar ao diretório"), true);
-  assert.equal(uiSrc.includes("Ver análise"), true);
-  assert.equal(uiSrc.includes("<table"), false, "Tabela antiga não deve existir");
-});
-
-test("Prompt 57 UI: 4 indicadores compactos e 5 blocos na ficha individual", () => {
-  assert.equal(uiSrc.includes("Usuários cadastrados"), true);
-  assert.equal(uiSrc.includes("Contas pendentes"), true);
-  assert.equal(uiSrc.includes("Custo de APIs no mês"), true);
-  assert.equal(uiSrc.includes("Conexões WhatsApp ativas"), true);
-
-  assert.equal(uiSrc.includes("Identificação"), true);
-  assert.equal(uiSrc.includes("Plano e assinatura"), true);
-  assert.equal(uiSrc.includes("Consumo e limites mensais"), true);
-  assert.equal(uiSrc.includes("WhatsApp"), true);
-  assert.equal(uiSrc.includes("Atividade e consumo"), true);
+test("Prompt 59 UI: Layout aprovado (4 KPIs + Análise de consumo + Uso da plataforma + Tabela Contas da plataforma) sem ficha permanente", () => {
+  assert.equal(uiSrc.includes("CUSTO HOJE"), true);
+  assert.equal(uiSrc.includes("CUSTO NO MÊS"), true);
+  assert.equal(uiSrc.includes("WHATSAPP CONECTADO"), true);
+  assert.equal(uiSrc.includes("BASE CADASTRADA"), true);
+  assert.equal(uiSrc.includes("Análise de consumo"), true);
+  assert.equal(uiSrc.includes("Top consumidores (mês)"), true);
+  assert.equal(uiSrc.includes("Uso da plataforma"), true);
+  assert.equal(uiSrc.includes("Contas da plataforma"), true);
+  assert.equal(uiSrc.includes("<table"), true, "Tabela administrativa completa deve existir");
+  assert.equal(uiSrc.includes("UserDetailsDialog"), true, "Detalhes devem abrir em modal");
+  assert.equal(uiSrc.includes("Diretório de usuários"), false, "Layout antigo cancelado não deve existir");
 });
 
 test("Prompt 57 Exclusão: Elegibilidade, proteção de super admin, acesso liberado e WhatsApp ativo", () => {
