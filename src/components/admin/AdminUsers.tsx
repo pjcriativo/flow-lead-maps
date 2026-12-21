@@ -1,9 +1,9 @@
-// Telas USERS do painel admin.
-//  • All Users   → todas as contas da plataforma (profiles). Add User cria conta+org real.
-//                  Planos carregados do catálogo real (sem lista hardcoded). Override de leads
-//                  por conta disponível para ajustes finos sem criar novo plano.
-//  • Subscribers → CRUD manual (sem origem de captação automática); "Enviar e-mail" fica
-//                  desabilitado com o motivo (não existe motor de disparo em massa ainda).
+﻿// Telas USERS do painel admin.
+//  â€¢ All Users   â†’ todas as contas da plataforma (profiles). Add User cria conta+org real.
+//                  Planos carregados do catÃ¡logo real (sem lista hardcoded). Override de leads
+//                  por conta disponÃ­vel para ajustes finos sem criar novo plano.
+//  â€¢ Subscribers â†’ CRUD manual (sem origem de captaÃ§Ã£o automÃ¡tica); "Enviar e-mail" fica
+//                  desabilitado com o motivo (nÃ£o existe motor de disparo em massa ainda).
 import { useEffect, useState, useMemo } from "react";
 import {
   Check,
@@ -48,20 +48,20 @@ export function AdminAllUsers({
   // Modal "Liberar com plano"
   const [liberarModal, setLiberarModal] = useState<{ usuario: UsuarioPlataforma } | null>(null);
   const [planoSelecionadoId, setPlanoSelecionadoId] = useState<string>("");
-  // Modal confirmação de exclusão
+  // Modal confirmaÃ§Ã£o de exclusÃ£o
   const [deleteModal, setDeleteModal] = useState<{ usuario: UsuarioPlataforma } | null>(null);
   // Modal override de leads
   const [overrideModal, setOverrideModal] = useState<{ usuario: UsuarioPlataforma } | null>(null);
   const [overrideValor, setOverrideValor] = useState<string>("");
-  // Modal override e bônus de sites (redesign)
+  // Modal override e bÃ´nus de sites (redesign)
   const [sitesModal, setSitesModal] = useState<{ usuario: UsuarioPlataforma } | null>(null);
   const [sitesOverrideValor, setSitesOverrideValor] = useState<string>("");
   const [sitesBonusValor, setSitesBonusValor] = useState<string>("");
 
-  // Planos ativos do catálogo (ordenados)
+  // Planos ativos do catÃ¡logo (ordenados)
   const planosAtivos = planos.filter((p) => p.ativo);
 
-  // Inicializar plano padrão quando abrir modal
+  // Inicializar plano padrÃ£o quando abrir modal
   useEffect(() => {
     if (liberarModal && planosAtivos.length > 0 && !planoSelecionadoId) {
       setPlanoSelecionadoId(planosAtivos[0].id);
@@ -96,17 +96,17 @@ export function AdminAllUsers({
   const adicionar = async () => {
     const val = validarEmailAutentico(email);
     if (!val.valido) {
-      toast.error(val.motivo ?? "Informe um e-mail válido.");
+      toast.error(val.motivo ?? "Informe um e-mail vÃ¡lido.");
       return;
     }
     setOcupado(true);
     try {
       const r = await adminAcao("user_add", { email: email.trim() });
       if (!r.ok) {
-        toast.error(`Não criou: ${r.reason ?? "erro"}`);
+        toast.error(`NÃ£o criou: ${r.reason ?? "erro"}`);
         return;
       }
-      toast.success(`Conta criada para ${email} (admin da própria org).`);
+      toast.success(`Conta criada para ${email} (admin da prÃ³pria org).`);
       setEmail("");
       setAddOpen(false);
       onMudou();
@@ -121,11 +121,11 @@ export function AdminAllUsers({
     setAlterandoId(usuario.id);
     try {
       const payload: Record<string, unknown> = { user_id: usuario.id, liberado };
-      // Passa UUID do plano do catálogo (preferido) ao liberar
+      // Passa UUID do plano do catÃ¡logo (preferido) ao liberar
       if (liberado && planoId) payload.plano_id = planoId;
       const r = await adminAcao("user_access_set", payload);
       if (!r.ok) {
-        toast.error(`Não foi possível alterar o acesso: ${r.reason ?? "erro"}`);
+        toast.error(`NÃ£o foi possÃ­vel alterar o acesso: ${r.reason ?? "erro"}`);
         return;
       }
       const planoNome = planosAtivos.find((p) => p.id === planoId)?.nome;
@@ -147,11 +147,11 @@ export function AdminAllUsers({
     try {
       const r = await adminAcao("user_plan_set", { user_id: usuario.id, plano_id: planoId });
       if (!r.ok) {
-        toast.error(`Não foi possível alterar o plano: ${r.reason ?? "erro"}`);
+        toast.error(`NÃ£o foi possÃ­vel alterar o plano: ${r.reason ?? "erro"}`);
         return;
       }
       const planoNome = planosAtivos.find((p) => p.id === planoId)?.nome ?? planoId;
-      toast.success(`Plano de ${usuario.email} → "${planoNome}".`);
+      toast.success(`Plano de ${usuario.email} â†’ "${planoNome}".`);
       onMudou();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Erro ao alterar plano");
@@ -164,7 +164,7 @@ export function AdminAllUsers({
     if (!overrideModal) return;
     const limite = overrideValor.trim() === "" ? null : Number(overrideValor);
     if (limite !== null && (isNaN(limite) || limite < 0)) {
-      toast.error("Informe um número válido ou deixe em branco para remover o override.");
+      toast.error("Informe um nÃºmero vÃ¡lido ou deixe em branco para remover o override.");
       return;
     }
     setAlterandoId(overrideModal.usuario.id);
@@ -174,13 +174,13 @@ export function AdminAllUsers({
         limite,
       });
       if (!r.ok) {
-        toast.error(`Não foi possível salvar: ${r.reason ?? "erro"}`);
+        toast.error(`NÃ£o foi possÃ­vel salvar: ${r.reason ?? "erro"}`);
         return;
       }
       toast.success(
         limite === null
-          ? `Override removido para ${overrideModal.usuario.email} — voltará a usar o limite do plano.`
-          : `Limite de leads para ${overrideModal.usuario.email} → ${limite.toLocaleString("pt-BR")}.`,
+          ? `Override removido para ${overrideModal.usuario.email} â€” voltarÃ¡ a usar o limite do plano.`
+          : `Limite de leads para ${overrideModal.usuario.email} â†’ ${limite.toLocaleString("pt-BR")}.`,
       );
       setOverrideModal(null);
       onMudou();
@@ -195,12 +195,12 @@ export function AdminAllUsers({
     if (!sitesModal) return;
     const limite = sitesOverrideValor.trim() === "" ? null : Number(sitesOverrideValor);
     if (limite !== null && (isNaN(limite) || limite < 0)) {
-      toast.error("Informe um limite de sites válido ou deixe em branco.");
+      toast.error("Informe um limite de sites vÃ¡lido ou deixe em branco.");
       return;
     }
     const bonus = sitesBonusValor.trim() === "" ? 0 : Number(sitesBonusValor);
     if (isNaN(bonus) || bonus < 0) {
-      toast.error("Informe um valor de bônus válido (>= 0).");
+      toast.error("Informe um valor de bÃ´nus vÃ¡lido (>= 0).");
       return;
     }
 
@@ -215,10 +215,10 @@ export function AdminAllUsers({
         bonus,
       });
       if (!r1.ok || !r2.ok) {
-        toast.error(`Falha ao salvar configurações de redesign de site.`);
+        toast.error(`Falha ao salvar configuraÃ§Ãµes de redesign de site.`);
         return;
       }
-      toast.success(`Configurações de redesign salvas para ${sitesModal.usuario.email}.`);
+      toast.success(`ConfiguraÃ§Ãµes de redesign salvas para ${sitesModal.usuario.email}.`);
       setSitesModal(null);
       onMudou();
     } catch (e) {
@@ -235,12 +235,12 @@ export function AdminAllUsers({
       if (!r.ok) {
         toast.error(
           r.reason === "nao_pode_deletar_super_admin"
-            ? "Não é possível excluir um super admin."
+            ? "NÃ£o Ã© possÃ­vel excluir um super admin."
             : `Erro ao excluir: ${r.reason ?? "erro"}`,
         );
         return;
       }
-      toast.success(`Conta ${usuario.email} excluída permanentemente.`);
+      toast.success(`Conta ${usuario.email} excluÃ­da permanentemente.`);
       setDeleteModal(null);
       onMudou();
     } catch (e) {
@@ -250,12 +250,12 @@ export function AdminAllUsers({
     }
   };
 
-  // Plano selecionado no modal de liberação
+  // Plano selecionado no modal de liberaÃ§Ã£o
   const planoSelecionado = planosAtivos.find((p) => p.id === planoSelecionadoId);
 
-  // Formata limite de leads de forma compacta e legível
+  // Formata limite de leads de forma compacta e legÃ­vel
   const formatarLimiteCompacto = (n: number | null) => {
-    if (n === null) return "∞";
+    if (n === null) return "âˆž";
     if (n >= 1000000)
       return `${(n / 1000000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}M`;
     if (n >= 1000) return `${(n / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k`;
@@ -264,19 +264,19 @@ export function AdminAllUsers({
 
   return (
     <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-      {/* Header com Titulo e Botão */}
+      {/* Header com Titulo e BotÃ£o */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border px-5 py-4 bg-card">
         <div>
-          <h2 className="font-serif text-xl font-semibold tracking-tight">Todos os usuários</h2>
+          <h2 className="font-serif text-xl font-semibold tracking-tight">Todos os usuÃ¡rios</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Gerencie acessos, planos e permissões de todos os usuários cadastrados na plataforma.
+            Gerencie acessos, planos e permissÃµes de todos os usuÃ¡rios cadastrados na plataforma.
           </p>
         </div>
         <button
           onClick={() => setAddOpen((o) => !o)}
           className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 transition-all shrink-0 cursor-pointer"
         >
-          <Plus className="h-4 w-4" /> Adicionar usuário
+          <Plus className="h-4 w-4" /> Adicionar usuÃ¡rio
         </button>
       </div>
 
@@ -356,7 +356,7 @@ export function AdminAllUsers({
         <div className="flex flex-wrap items-end gap-3 border-b border-border bg-primary/5 px-5 py-3 animate-in fade-in slide-in-from-top-1 duration-200">
           <div className="flex-1 min-w-[220px]">
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              E-mail do novo usuário
+              E-mail do novo usuÃ¡rio
             </label>
             <input
               value={email}
@@ -387,13 +387,13 @@ export function AdminAllUsers({
         <table className="w-full text-sm text-left border-collapse">
           <thead className="border-b border-border bg-secondary/30 text-xs font-semibold uppercase tracking-wider text-muted-foreground select-none">
             <tr>
-              <th className="px-5 py-3 font-semibold text-left">Usuário</th>
+              <th className="px-5 py-3 font-semibold text-left">UsuÃ¡rio</th>
               <th className="px-4 py-3 font-semibold text-left">Plano</th>
-              <th className="px-4 py-3 font-semibold text-left">Leads / Mês</th>
-              <th className="px-4 py-3 font-semibold text-left">Sites IA / Mês</th>
+              <th className="px-4 py-3 font-semibold text-left">Leads / MÃªs</th>
+              <th className="px-4 py-3 font-semibold text-left">Sites IA / MÃªs</th>
               <th className="px-4 py-3 font-semibold text-left">Status</th>
               <th className="px-4 py-3 font-semibold text-left">Entrou em</th>
-              <th className="px-5 py-3 font-semibold text-right">Ações</th>
+              <th className="px-5 py-3 font-semibold text-right">AÃ§Ãµes</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -402,7 +402,7 @@ export function AdminAllUsers({
                 <td colSpan={7} className="px-5 py-10 text-center text-muted-foreground">
                   <div className="flex flex-col items-center justify-center gap-2">
                     <Users className="h-8 w-8 text-muted-foreground/40" />
-                    <p className="text-sm font-medium">Nenhum usuário encontrado</p>
+                    <p className="text-sm font-medium">Nenhum usuÃ¡rio encontrado</p>
                     <p className="text-xs text-muted-foreground">
                       Tente alterar os termos da busca ou filtro selecionado.
                     </p>
@@ -414,7 +414,7 @@ export function AdminAllUsers({
                 const initial = u.email.charAt(0).toUpperCase();
                 return (
                   <tr key={u.id} className="hover:bg-secondary/20 transition-colors group">
-                    {/* Usuário com Avatar */}
+                    {/* UsuÃ¡rio com Avatar */}
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-3">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-bold text-xs ring-1 ring-primary/20">
@@ -436,7 +436,7 @@ export function AdminAllUsers({
                       </div>
                     </td>
 
-                    {/* Plano — select inline estilizado p/ liberados, badge p/ demais */}
+                    {/* Plano â€” select inline estilizado p/ liberados, badge p/ demais */}
                     <td className="px-4 py-3.5">
                       {u.is_super_admin ? (
                         <span className="text-xs font-medium text-muted-foreground px-2 py-0.5 rounded bg-secondary/50">
@@ -451,13 +451,13 @@ export function AdminAllUsers({
                             className="w-full truncate rounded-lg border border-input bg-background pl-2.5 pr-6 py-1.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer disabled:opacity-50 shadow-xs appearance-none"
                             title="Alterar plano"
                           >
-                            {!u.plano_id && <option value="">— Sem plano definido —</option>}
+                            {!u.plano_id && <option value="">â€” Sem plano definido â€”</option>}
                             {planosAtivos.map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.nome}{" "}
                                 {p.limite_leads !== null
-                                  ? `(${formatarLimiteCompacto(p.limite_leads)}/mês)`
-                                  : "(∞)"}
+                                  ? `(${formatarLimiteCompacto(p.limite_leads)}/mÃªs)`
+                                  : "(âˆž)"}
                               </option>
                             ))}
                           </select>
@@ -472,10 +472,10 @@ export function AdminAllUsers({
                       )}
                     </td>
 
-                    {/* Limite de leads — mostra override quando presente */}
+                    {/* Limite de leads â€” mostra override quando presente */}
                     <td className="px-4 py-3.5">
                       {u.is_super_admin ? (
-                        <span className="text-xs font-semibold text-muted-foreground">∞</span>
+                        <span className="text-xs font-semibold text-muted-foreground">âˆž</span>
                       ) : (
                         <div className="flex items-center gap-1.5">
                           {u.leads_override !== null ? (
@@ -493,8 +493,8 @@ export function AdminAllUsers({
                                 return plano
                                   ? plano.limite_leads !== null
                                     ? plano.limite_leads.toLocaleString("pt-BR")
-                                    : "∞"
-                                  : "—";
+                                    : "âˆž"
+                                  : "â€”";
                               })()}
                             </span>
                           )}
@@ -516,10 +516,10 @@ export function AdminAllUsers({
                       )}
                     </td>
 
-                    {/* Limite de sites (redesign) — mostra override e bônus quando presentes */}
+                    {/* Limite de sites (redesign) â€” mostra override e bÃ´nus quando presentes */}
                     <td className="px-4 py-3.5">
                       {u.is_super_admin ? (
-                        <span className="text-xs font-semibold text-muted-foreground">∞</span>
+                        <span className="text-xs font-semibold text-muted-foreground">âˆž</span>
                       ) : (
                         <div className="flex items-center gap-1.5">
                           <div className="flex flex-col">
@@ -538,14 +538,14 @@ export function AdminAllUsers({
                                   return plano
                                     ? plano.limite_sites !== null
                                       ? plano.limite_sites.toLocaleString("pt-BR")
-                                      : "∞"
-                                    : "—";
+                                      : "âˆž"
+                                    : "â€”";
                                 })()}
                               </span>
                             )}
                             {u.sites_bonus > 0 && (
                               <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                +{u.sites_bonus} bônus
+                                +{u.sites_bonus} bÃ´nus
                               </span>
                             )}
                           </div>
@@ -558,7 +558,7 @@ export function AdminAllUsers({
                                 setSitesBonusValor(u.sites_bonus ? String(u.sites_bonus) : "0");
                                 setSitesModal({ usuario: u });
                               }}
-                              title="Configurar limite e bônus manuais de redesign de site"
+                              title="Configurar limite e bÃ´nus manuais de redesign de site"
                               className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground/60 hover:text-purple-600 hover:bg-purple-500/15 transition-colors cursor-pointer"
                             >
                               <Wand2 className="h-3 w-3" />
@@ -590,7 +590,7 @@ export function AdminAllUsers({
                       {new Date(u.created_at).toLocaleDateString("pt-BR")}
                     </td>
 
-                    {/* Ações — Botoes alinhados e sem cortes */}
+                    {/* AÃ§Ãµes â€” Botoes alinhados e sem cortes */}
                     <td className="px-5 py-3.5 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         {!u.is_super_admin && (
@@ -659,27 +659,27 @@ export function AdminAllUsers({
 
       <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground bg-secondary/10">
         <span>
-          Novos cadastros ficam pendentes até um administrador liberar o acesso manualmente.
+          Novos cadastros ficam pendentes atÃ© um administrador liberar o acesso manualmente.
         </span>
         <span className="font-medium">
-          Exibindo {usuariosFiltrados.length} de {usuarios.length} usuários
+          Exibindo {usuariosFiltrados.length} de {usuarios.length} usuÃ¡rios
         </span>
       </div>
 
-      {/* ── Modal: Liberar acesso + escolher plano ── */}
+      {/* â”€â”€ Modal: Liberar acesso + escolher plano â”€â”€ */}
       {liberarModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-2xl space-y-4">
             <div>
               <h3 className="font-serif text-lg font-semibold">Liberar acesso</h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Escolha o plano que <b>{liberarModal.usuario.email}</b> receberá ao ser liberado.
+                Escolha o plano que <b>{liberarModal.usuario.email}</b> receberÃ¡ ao ser liberado.
               </p>
             </div>
 
             {planosAtivos.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Nenhum plano ativo no catálogo. Crie um plano antes de liberar usuários.
+                Nenhum plano ativo no catÃ¡logo. Crie um plano antes de liberar usuÃ¡rios.
               </p>
             ) : (
               <>
@@ -694,11 +694,11 @@ export function AdminAllUsers({
                   >
                     {planosAtivos.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.nome} — R${" "}
+                        {p.nome} â€” R${" "}
                         {Number(p.preco).toLocaleString("pt-BR", {
                           minimumFractionDigits: 2,
                         })}
-                        /{p.periodo === "anual" ? "ano" : "mês"}
+                        /{p.periodo === "anual" ? "ano" : "mÃªs"}
                       </option>
                     ))}
                   </select>
@@ -713,29 +713,29 @@ export function AdminAllUsers({
                       </p>
                     )}
                     <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]">
-                      <span className="text-muted-foreground">Leads/mês:</span>
+                      <span className="text-muted-foreground">Leads/mÃªs:</span>
                       <span className="font-semibold">
                         {planoSelecionado.limite_leads !== null
                           ? planoSelecionado.limite_leads.toLocaleString("pt-BR")
-                          : "∞"}
+                          : "âˆž"}
                       </span>
-                      <span className="text-muted-foreground">Sites IA/mês:</span>
+                      <span className="text-muted-foreground">Sites IA/mÃªs:</span>
                       <span className="font-semibold">
                         {planoSelecionado.limite_sites !== null
                           ? planoSelecionado.limite_sites.toLocaleString("pt-BR")
-                          : "∞"}
+                          : "âˆž"}
                       </span>
-                      <span className="text-muted-foreground">Campanhas/mês:</span>
+                      <span className="text-muted-foreground">Campanhas/mÃªs:</span>
                       <span className="font-semibold">
                         {planoSelecionado.limite_campanhas !== null
                           ? planoSelecionado.limite_campanhas.toLocaleString("pt-BR")
-                          : "∞"}
+                          : "âˆž"}
                       </span>
                       <span className="text-muted-foreground">WhatsApp chips:</span>
                       <span className="font-semibold">
                         {planoSelecionado.limite_whatsapp !== null
                           ? planoSelecionado.limite_whatsapp.toLocaleString("pt-BR")
-                          : "∞"}
+                          : "âˆž"}
                       </span>
                     </div>
                   </div>
@@ -758,7 +758,7 @@ export function AdminAllUsers({
                 ) : (
                   <Check className="size-3.5" />
                 )}
-                Confirmar liberação
+                Confirmar liberaÃ§Ã£o
               </Button>
               <Button
                 type="button"
@@ -773,7 +773,7 @@ export function AdminAllUsers({
         </div>
       )}
 
-      {/* ── Modal: Override de limite de leads por conta ── */}
+      {/* â”€â”€ Modal: Override de limite de leads por conta â”€â”€ */}
       {overrideModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-sm rounded-xl border border-gold/30 bg-card p-6 shadow-2xl space-y-4">
@@ -791,7 +791,7 @@ export function AdminAllUsers({
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Limite de leads/mês
+                Limite de leads/mÃªs
               </label>
               <div className="relative">
                 <input
@@ -820,9 +820,9 @@ export function AdminAllUsers({
                       <b>
                         {plano.limite_leads !== null
                           ? plano.limite_leads.toLocaleString("pt-BR")
-                          : "∞"}
+                          : "âˆž"}
                       </b>{" "}
-                      leads/mês
+                      leads/mÃªs
                     </p>
                   ) : null;
                 })()}
@@ -853,7 +853,7 @@ export function AdminAllUsers({
           </div>
         </div>
       )}
-      {/* ── Modal: Redesign Sites IA (Override + Bônus) ── */}
+      {/* â”€â”€ Modal: Redesign Sites IA (Override + BÃ´nus) â”€â”€ */}
       {sitesModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-sm rounded-xl border border-purple-500/30 bg-card p-6 shadow-2xl space-y-4">
@@ -864,7 +864,7 @@ export function AdminAllUsers({
               <div>
                 <h3 className="font-serif text-lg font-semibold">Redesign de Sites IA</h3>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Gerencie a cota e adicione tokens/redesigns bônus manuais para <b>{sitesModal.usuario.email}</b>.
+                  Gerencie a cota e adicione tokens/redesigns bÃ´nus manuais para <b>{sitesModal.usuario.email}</b>.
                 </p>
               </div>
             </div>
@@ -872,7 +872,7 @@ export function AdminAllUsers({
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                  Limite individual / Mês (Override)
+                  Limite individual / MÃªs (Override)
                 </label>
                 <div className="relative">
                   <input
@@ -901,9 +901,9 @@ export function AdminAllUsers({
                         <b>
                           {plano.limite_sites !== null
                             ? plano.limite_sites.toLocaleString("pt-BR")
-                            : "∞"}
+                            : "âˆž"}
                         </b>{" "}
-                        sites/mês
+                        sites/mÃªs
                       </p>
                     ) : null;
                   })()}
@@ -911,7 +911,7 @@ export function AdminAllUsers({
 
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                  Redesigns Bônus Manuais (Tokens Extras)
+                  Redesigns BÃ´nus Manuais (Tokens Extras)
                 </label>
                 <input
                   type="number"
@@ -922,7 +922,7 @@ export function AdminAllUsers({
                   className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm shadow-sm focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Estes redesigns extras são somados à cota mensal do plano ou ao override.
+                  Estes redesigns extras sÃ£o somados Ã  cota mensal do plano ou ao override.
                 </p>
               </div>
             </div>
@@ -939,7 +939,7 @@ export function AdminAllUsers({
                 ) : (
                   <Wand2 className="size-3.5" />
                 )}
-                Salvar alterações
+                Salvar alteraÃ§Ãµes
               </Button>
               <Button
                 type="button"
@@ -954,7 +954,7 @@ export function AdminAllUsers({
         </div>
       )}
 
-      {/* ── Modal: Confirmar exclusão de conta ── */}
+      {/* â”€â”€ Modal: Confirmar exclusÃ£o de conta â”€â”€ */}
       {deleteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="w-full max-w-sm rounded-xl border border-destructive/30 bg-card p-6 shadow-2xl space-y-4">
@@ -965,8 +965,8 @@ export function AdminAllUsers({
               <div>
                 <h3 className="font-serif text-lg font-semibold text-destructive">Excluir conta</h3>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Esta ação é <b>irreversível</b>. A conta de <b>{deleteModal.usuario.email}</b> e
-                  todos os seus dados serão permanentemente removidos.
+                  Esta aÃ§Ã£o Ã© <b>irreversÃ­vel</b>. A conta de <b>{deleteModal.usuario.email}</b> e
+                  todos os seus dados serÃ£o permanentemente removidos.
                 </p>
               </div>
             </div>
@@ -1001,284 +1001,4 @@ export function AdminAllUsers({
   );
 }
 
-export function AdminSubscribers({
-  usuarios,
-  planos,
-  onMudou,
-}: {
-  usuarios: UsuarioPlataforma[];
-  planos: Plano[];
-  onMudou?: () => void;
-}) {
-  const [busca, setBusca] = useState("");
-  const [filtroPlano, setFiltroPlano] = useState<string>("todos");
-
-  // Apenas clientes com acesso liberado (exclui super admin da lista de assinantes)
-  const assinantesAtivos = useMemo(() => {
-    return usuarios.filter((u) => u.acesso_liberado && !u.is_super_admin);
-  }, [usuarios]);
-
-  // Estatísticas calculadas
-  const stats = useMemo(() => {
-    let totalLeadsAlocados = 0;
-    let semLimiteCount = 0;
-    const porPlano: Record<string, number> = {};
-
-    for (const a of assinantesAtivos) {
-      const p = planos.find((pl) => pl.id === a.plano_id);
-      const limit = a.leads_override !== null ? a.leads_override : (p?.limite_leads ?? null);
-      if (limit === null) {
-        semLimiteCount++;
-      } else {
-        totalLeadsAlocados += limit;
-      }
-
-      const planoNome = a.plano_nome || a.plan || "Sem Plano";
-      porPlano[planoNome] = (porPlano[planoNome] || 0) + 1;
-    }
-
-    return { totalLeadsAlocados, semLimiteCount, porPlano };
-  }, [assinantesAtivos, planos]);
-
-  // Filtragem na busca e por plano
-  const assinantesFiltrados = useMemo(() => {
-    return assinantesAtivos.filter((a) => {
-      // Filtro de busca (nome ou email)
-      if (busca.trim()) {
-        const query = busca.toLowerCase();
-        const nome = (a.full_name || a.email.split("@")[0]).toLowerCase();
-        const email = a.email.toLowerCase();
-        if (!nome.includes(query) && !email.includes(query)) return false;
-      }
-      // Filtro de plano
-      if (filtroPlano !== "todos") {
-        const planoAtual = (a.plano_nome || a.plan || "sem_plano").toLowerCase();
-        if (planoAtual !== filtroPlano.toLowerCase()) return false;
-      }
-      return true;
-    });
-  }, [assinantesAtivos, busca, filtroPlano]);
-
-  const PLAN_BADGES: Record<string, string> = {
-    starter: "bg-slate-100 text-slate-700 border-slate-200",
-    básico: "bg-blue-50 text-blue-700 border-blue-200 font-semibold",
-    basico: "bg-blue-50 text-blue-700 border-blue-200 font-semibold",
-    pro: "bg-indigo-50 text-indigo-700 border-indigo-200 font-bold",
-    agência: "bg-amber-50 text-amber-800 border-amber-300 font-bold shadow-xs",
-    agencia: "bg-amber-50 text-amber-800 border-amber-300 font-bold shadow-xs",
-    enterprise: "bg-amber-50 text-amber-800 border-amber-300 font-bold shadow-xs",
-  };
-
-  return (
-    <div className="space-y-6">
-      {/* Cards de Métricas no Topo */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-emerald-500/10 p-2.5 text-emerald-600">
-              <Users className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Assinantes Ativos
-              </p>
-              <p className="text-2xl font-black text-foreground">{assinantesAtivos.length}</p>
-            </div>
-          </div>
-          <p className="mt-3 text-[11px] text-muted-foreground">Clientes com acesso liberado</p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-blue-500/10 p-2.5 text-blue-600">
-              <Zap className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Capacidade de Leads
-              </p>
-              <p className="text-2xl font-black text-foreground">
-                {stats.totalLeadsAlocados.toLocaleString("pt-BR")}
-                {stats.semLimiteCount > 0 && (
-                  <span className="text-xs font-normal text-muted-foreground ml-1">(+∞)</span>
-                )}
-              </p>
-            </div>
-          </div>
-          <p className="mt-3 text-[11px] text-muted-foreground">Soma das cotas mensais ativas</p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-amber-500/10 p-2.5 text-amber-600">
-              <Layers className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Mix de Planos
-              </p>
-              <div className="flex flex-wrap gap-1.5 mt-1">
-                {Object.entries(stats.porPlano).map(([plano, qtd]) => (
-                  <span
-                    key={plano}
-                    className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-medium"
-                  >
-                    <span className="font-bold">{plano}:</span> {qtd}
-                  </span>
-                ))}
-                {Object.keys(stats.porPlano).length === 0 && (
-                  <span className="text-xs text-muted-foreground">—</span>
-                )}
-              </div>
-            </div>
-          </div>
-          <p className="mt-3 text-[11px] text-muted-foreground">Distribuição atual da base</p>
-        </div>
-      </div>
-
-      {/* Container Principal */}
-      <div className="rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
-        {/* Header com Filtros e Busca */}
-        <div className="flex flex-col gap-4 border-b border-border p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-serif text-xl font-bold">Assinantes Ativos</h2>
-            <p className="text-xs text-muted-foreground">
-              Visão consolidada de clientes, cotas de leads e serviços inclusos.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Campo de Busca */}
-            <div className="relative min-w-[240px] flex-1 sm:flex-none">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar por cliente ou e-mail..."
-                className="h-9 w-full rounded-md border border-input bg-card pl-9 pr-3 text-xs focus:border-primary focus:outline-none"
-              />
-            </div>
-
-            {/* Filtro por Plano */}
-            <select
-              value={filtroPlano}
-              onChange={(e) => setFiltroPlano(e.target.value)}
-              className="h-9 rounded-md border border-input bg-card px-3 text-xs font-medium focus:border-primary focus:outline-none"
-            >
-              <option value="todos">Todos os Planos</option>
-              {planos.map((p) => (
-                <option key={p.id} value={p.nome}>
-                  {p.nome}
-                </option>
-              ))}
-            </select>
-
-            <button
-              disabled
-              title="Em breve: envio de e-mail em massa/newsletter."
-              className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-muted-foreground/60"
-            >
-              <Mail className="h-3.5 w-3.5" /> E-mail em massa
-            </button>
-          </div>
-        </div>
-
-        {/* Tabela de Assinantes */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="border-b border-border bg-secondary/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-5 py-3">Cliente / Conta</th>
-                <th className="px-5 py-3">Plano Atual</th>
-                <th className="px-5 py-3">Limite Leads</th>
-                <th className="px-5 py-3">Sites IA</th>
-                <th className="px-5 py-3">Campanhas</th>
-                <th className="px-5 py-3">WhatsApp Chips</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {assinantesFiltrados.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-muted-foreground">
-                    <div className="flex flex-col items-center gap-2">
-                      <Search className="h-6 w-6 text-muted-foreground/40" />
-                      <p>Nenhum assinante encontrado com os filtros atuais.</p>
-                    </div>
-                  </td>
-                </tr>
-              )}
-              {assinantesFiltrados.map((a) => {
-                const plano = planos.find((p) => p.id === a.plano_id);
-                const nomeCliente = a.full_name || a.email.split("@")[0];
-                const planoNome = a.plano_nome ?? a.plan ?? "Sem Plano";
-
-                // Limite de leads (override toma precedência)
-                const limitLeads =
-                  a.leads_override !== null ? a.leads_override : (plano?.limite_leads ?? null);
-
-                return (
-                  <tr key={a.id} className="hover:bg-secondary/20 transition-colors">
-                    {/* Cliente / Conta (Nome em negrito + email) */}
-                    <td className="px-5 py-3.5 font-medium">
-                      <p className="font-bold text-foreground text-sm">{nomeCliente}</p>
-                      <p className="text-xs text-muted-foreground">{a.email}</p>
-                    </td>
-
-                    {/* Plano Atual (Badge colorida) */}
-                    <td className="px-5 py-3.5">
-                      <span
-                        className={cn(
-                          "inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] uppercase font-bold shadow-2xs",
-                          PLAN_BADGES[planoNome.toLowerCase()] ||
-                            "bg-slate-100 text-slate-700 border-slate-200",
-                        )}
-                      >
-                        {planoNome}
-                      </span>
-                    </td>
-
-                    {/* Limite de Leads */}
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-foreground text-sm">
-                          {limitLeads !== null ? limitLeads.toLocaleString("pt-BR") : "Ilimitado"}
-                        </span>
-                        {a.leads_override !== null && (
-                          <span className="inline-flex items-center rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold uppercase tracking-wider">
-                            Override
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Sites IA */}
-                    <td className="px-5 py-3.5 text-muted-foreground">
-                      {plano?.limite_sites !== null && plano?.limite_sites !== undefined
-                        ? plano.limite_sites.toLocaleString("pt-BR")
-                        : "Ilimitado"}
-                    </td>
-
-                    {/* Campanhas */}
-                    <td className="px-5 py-3.5 text-muted-foreground">
-                      {plano?.limite_campanhas !== null && plano?.limite_campanhas !== undefined
-                        ? plano.limite_campanhas.toLocaleString("pt-BR")
-                        : "Ilimitado"}
-                    </td>
-
-                    {/* WhatsApp */}
-                    <td className="px-5 py-3.5 text-muted-foreground">
-                      {plano?.limite_whatsapp !== null && plano?.limite_whatsapp !== undefined
-                        ? plano.limite_whatsapp.toLocaleString("pt-BR")
-                        : "Ilimitado"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
+export { AdminSubscribersView as AdminSubscribers } from "./AdminSubscribersView";
