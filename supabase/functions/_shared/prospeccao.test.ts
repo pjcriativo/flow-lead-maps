@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  AMOSTRA_MINIMA,
+  agrupar,
+  estadoDoLead,
+  sugestoes,
   NOS,
   REGRAS_PADRAO,
   RITMOS,
@@ -18,6 +22,8 @@ import {
   ritmoEfetivo,
   tetoDoChipHoje,
 } from "../../../src/lib/prospeccao.ts";
+import { AGENTES_WA, promptDoTreinamento, treinamentoPadrao } from "../../../src/lib/wa-agentes.ts";
+import { podeAtenderReceptivo } from "./receptivo.ts";
 
 const inicio = Date.parse("2027-01-04T08:30:00-03:00");
 const fim = Date.parse("2027-01-04T18:30:00-03:00");
@@ -175,15 +181,19 @@ test("o freio dispara em erro repetido, pedidos para parar, queda de entrega e s
 
 const ler = (p: string) => readFileSync(p, "utf8");
 
-test("orquestrador: sem fonte paga, sem conceder autorização, com travas de ativação", () => {
+test("orquestrador: fonte paga só com a trava, sem conceder autorização, com travas de ativação", () => {
   const o = ler("supabase/functions/prospeccao-orquestrador/index.ts");
-  assert.doesNotMatch(o, /["']apify["']|searchApify|buscar-redes/);
+  // a única menção à fonte paga é a lista condicionada à autorização gravada e fora da simulação
+  assert.equal(o.match(/["']apify["']/g)?.length, 1);
+  assert.match(o, /!simular && c\.config\.fonte_paga \? \["apify"/);
+  assert.doesNotMatch(o, /searchApify|buscar-redes/);
   assert.doesNotMatch(o, /whatsapp_opt_in:\s*true|wa_grant/);
   assert.match(o, /simulacao_assinatura !== assinaturaAtual/);
-  assert.match(o, /acao === "painel" \? "view_dashboard" : "manage_campaigns"/);
+  assert.match(o, /\["painel", "leads", "relatorio"\]\.includes\(acao\)/);
   assert.doesNotMatch(o, /enviarTexto/, "quem envia é o worker, com as travas dele");
   const busca = ler("supabase/functions/search-leads/index.ts");
   assert.match(busca, /interno && body\.fonte !== "osm" && body\.fonte !== "geoapify"/);
+  assert.match(busca, /!cfg\?\.fonte_paga/);
 });
 
 test("um único envio por dia e conta, e todos os nós têm definição", () => {
@@ -192,4 +202,117 @@ test("um único envio por dia e conta, e todos os nós têm definição", () => 
     /unique \(org_id, data\)/,
   );
   assert.equal(new Set(NOS.map((n) => n.tipo)).size, 15);
+});
+
+test("etapa retirada do Canvas e filtros novos valem na execução", () => {
+  const r = regrasDoFluxo({ exigirSite: true, exigirInstagram: true, agendarAtivo: false });
+  assert.equal(r.agendarAtivo, false);
+  assert.equal(r.qualificarAtivo, true);
+  assert.equal(r.aoInteresse, "ia");
+  const lead = {
+    whatsapp: "5514999990000",
+    whatsapp_opt_in: true,
+    whatsapp_opt_in_at: "2027-01-01",
+    whatsapp_consent_source: "teste",
+    whatsapp_consent_purpose: "teste",
+  };
+  assert.equal(motivoFora(lead, r, []), "fora_do_filtro");
+  assert.equal(motivoFora({ ...lead, website: "x", instagram_url: "y" }, r, []), null);
+  // ramos escritos a partir das regras
+  const decisao = NOS.find((n) => n.tipo === "decisao")!.ramos!(r);
+  assert.equal(decisao[0].entao, "Avisar");
+});
+
+test("descanso libera quem foi abordado só depois do período", () => {
+  const antigo = {
+    whatsapp: "5514999990000",
+    last_contacted_at: new Date(Date.now() - 100 * 86400_000).toISOString(),
+  };
+  assert.equal(motivoFora(antigo, regrasDoFluxo({}), []), "ja_abordado");
+  assert.equal(motivoFora(antigo, regrasDoFluxo({ descansoDias: 90 }), []), "sem_autorizacao");
+});
+
+test("cada lead tem um estado único, na ordem do que mais pesa", () => {
+  const base = {
+    optOut: false,
+    statusPipeline: "new",
+    jaContatadoAntes: false,
+    enviado: false,
+    retomadas: 0,
+    respostas: 0,
+    respostasDaIa: 0,
+    humanoNaConversa: false,
+    reuniaoFutura: false,
+    motivoFora: "sem_autorizacao" as const,
+  };
+  assert.equal(estadoDoLead(base).estado, "captado");
+  assert.equal(estadoDoLead({ ...base, motivoFora: null }).estado, "pronto");
+  assert.equal(estadoDoLead({ ...base, enviado: true, retomadas: 1 }).estado, "sem_resposta");
+  assert.equal(
+    estadoDoLead({ ...base, enviado: true, respostas: 1, respostasDaIa: 1 }).estado,
+    "em_qualificacao",
+  );
+  assert.equal(estadoDoLead({ ...base, humanoNaConversa: true }).comando, "vendedor");
+  assert.equal(
+    estadoDoLead({ ...base, reuniaoFutura: true, optOut: true }).estado,
+    "descadastrado",
+  );
+});
+
+test("sugestão só aparece com amostra suficiente", () => {
+  const linha = (nicho: string, respondeu: boolean) => ({
+    nicho,
+    servico: "s",
+    cidade: "c",
+    vendedor: "v",
+    data: "2027-01-04",
+    abordado: true,
+    respondeu,
+    qualificado: false,
+    reuniao: false,
+    descadastrou: false,
+    horaEnvio: 9,
+  });
+  assert.deepEqual(sugestoes([linha("dentista", true)]), { nichos: [], melhorHora: null });
+  const muitas = Array.from({ length: AMOSTRA_MINIMA }, (_, i) => linha("dentista", i < 5));
+  assert.equal(sugestoes(muitas).nichos[0].taxaResposta, 25);
+  assert.equal(sugestoes(muitas).melhorHora, 9);
+  assert.equal(agrupar(muitas, "nicho")[0].responderam, 5);
+});
+
+test("receptivo só assume conversa nova, começada pela pessoa e dentro do modo de teste", () => {
+  const nova = {
+    ai_enabled: false,
+    ai_paused: false,
+    ai_turns_count: 0,
+    campanha_id: null,
+    last_outbound_at: null,
+    atendimento_humano_desde: null,
+    normalized_phone: "5514999994716",
+  };
+  assert.equal(podeAtenderReceptivo(nova, [], []), true);
+  assert.equal(podeAtenderReceptivo(nova, ["14999994716"], []), true);
+  assert.equal(podeAtenderReceptivo(nova, ["14999990000"], []), false);
+  assert.equal(podeAtenderReceptivo(nova, [], ["14999994716"]), false);
+  assert.equal(podeAtenderReceptivo({ ...nova, last_outbound_at: "2027-01-01" }, [], []), false);
+  assert.equal(podeAtenderReceptivo({ ...nova, campanha_id: "x" }, [], []), false);
+  assert.equal(podeAtenderReceptivo({ ...nova, ai_paused: true }, [], []), false);
+});
+
+test("o roteiro salvo entra no treinamento que o agente usa", () => {
+  const agente = AGENTES_WA[1];
+  const campos = { ...treinamentoPadrao(agente), roteiro: "Perguntar pela agenda primeiro." };
+  assert.match(promptDoTreinamento(agente, campos), /Perguntar pela agenda primeiro\./);
+  assert.doesNotMatch(promptDoTreinamento(agente, treinamentoPadrao(agente)), /Roteiro da empresa/);
+});
+
+test("fonte paga: desligada por padrão, só administrador liga e a simulação nunca usa", () => {
+  const sql = readFileSync("supabase/migrations/202612300003_prospeccao_completa.sql", "utf8");
+  assert.match(sql, /fonte_paga boolean not null default false/);
+  assert.match(sql, /receptivo_ativo boolean not null default false/);
+  const orq = readFileSync("supabase/functions/prospeccao-orquestrador/index.ts", "utf8");
+  assert.match(orq, /!auth\.isSuperAdmin/);
+  assert.match(orq, /!simular && c\.config\.fonte_paga/);
+  const busca = readFileSync("supabase/functions/search-leads/index.ts", "utf8");
+  assert.match(busca, /gasto \+ maximo > Number\(cfg\.teto_usd_mes\)/);
 });

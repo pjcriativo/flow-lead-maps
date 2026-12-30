@@ -13,6 +13,7 @@ import {
   type Regras,
 } from "@/lib/prospeccao";
 import { AGENTES_WA } from "@/lib/wa-agentes";
+import { FluxoReceptivo, FontePaga } from "./FluxoReceptivo";
 import {
   garantirAgenteDaConta,
   listarAgentesDaConta,
@@ -32,6 +33,7 @@ import {
   simular,
   type ConfigProspeccao,
   type Fluxo,
+  type Painel,
   type SaudeChip,
   type Simulacao,
 } from "@/services/prospeccao";
@@ -50,6 +52,8 @@ export function CanvasView() {
   const [resultado, setResultado] = useState<Simulacao | null>(null);
   const [conferido, setConferido] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [aba, setAba] = useState<"ativa" | "receptivo">("ativa");
+  const [painel, setPainel] = useState<Painel | null>(null);
 
   const abrirFluxo = (f: Fluxo | undefined) => {
     setFluxoId(f?.id ?? null);
@@ -72,7 +76,10 @@ export function CanvasView() {
       abrirFluxo(lista.find((f) => f.id === cfg.fluxoId) ?? lista[0]);
       // a lista de números é só leitura; sem ela o resto da tela funciona
       carregarPainel()
-        .then((p) => setChips(p.chips))
+        .then((p) => {
+          setChips(p.chips);
+          setPainel(p);
+        })
         .catch(() => setChips([]));
     } catch (e) {
       setFluxos([]);
@@ -145,6 +152,37 @@ export function CanvasView() {
       mudarConfig({ agenteContaId: agente.id });
     });
 
+  const abas = (
+    <div className="flex flex-wrap gap-2" role="tablist">
+      {(
+        [
+          ["ativa", "Prospecção ativa"],
+          ["receptivo", "Atendimento receptivo"],
+        ] as const
+      ).map(([id, rotulo]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={aba === id}
+          className={`${BOTAO_NEUTRO} ${aba === id ? "border-home-orange bg-home-orange/10" : ""}`}
+          onClick={() => setAba(id)}
+        >
+          {rotulo}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (aba === "receptivo") {
+    return (
+      <Pagina titulo="Canvas" descricao="Quem chama primeiro: separado da prospecção ativa.">
+        {abas}
+        <FluxoReceptivo agentes={agentes} painel={painel} onSalvo={carregar} />
+      </Pagina>
+    );
+  }
+
   if (!fluxos || !config) {
     return (
       <Pagina titulo="Canvas" descricao="Carregando...">
@@ -158,6 +196,24 @@ export function CanvasView() {
 
   const campo = (c: CampoRegra) => {
     const valor = regras![c.chave];
+    if (c.tipo === "escolha") {
+      return (
+        <label key={c.chave} className={ROTULO}>
+          {c.rotulo}
+          <select
+            className={CAMPO}
+            value={valor as string}
+            onChange={(e) => mudarRegra(c.chave, e.target.value)}
+          >
+            {c.opcoes!.map((o) => (
+              <option key={o.valor} value={o.valor}>
+                {o.rotulo}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+    }
     if (c.tipo === "sim_nao") {
       return (
         <label key={c.chave} className="flex items-center gap-2 text-xs text-white">
@@ -246,6 +302,7 @@ export function CanvasView() {
         </>
       }
     >
+      {abas}
       {!regras ? (
         <section className={PAINEL}>
           <p className="text-xs text-home-muted">
@@ -270,7 +327,7 @@ export function CanvasView() {
             className={`${PAINEL} bg-[radial-gradient(circle,rgba(255,255,255,0.06)_1px,transparent_1px)] bg-size-[18px_18px]`}
           >
             <ol className="mx-auto flex max-w-md flex-col items-center">
-              {NOS.map((n, i) => (
+              {NOS.filter((n) => !n.opcional || regras[n.opcional]).map((n, i) => (
                 <Fragment key={n.tipo}>
                   {i > 0 && <ArrowDown aria-hidden="true" className="my-1 h-4 w-4 text-white/25" />}
                   <li className="w-full">
@@ -289,16 +346,57 @@ export function CanvasView() {
                         {n.explicacao}
                       </span>
                     </button>
+                    {n.ramos && (
+                      <ul className="mt-1 flex flex-wrap justify-center gap-1.5">
+                        {n.ramos(regras).map((r) => (
+                          <li
+                            key={r.se}
+                            className="rounded-lg border border-white/10 bg-[#101520] px-2 py-1 text-[10px] text-home-muted"
+                          >
+                            {r.se} <span className="text-home-orange">→ {r.entao}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 </Fragment>
               ))}
             </ol>
+            {NOS.some((n) => n.opcional && !regras[n.opcional]) && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {NOS.filter((n) => n.opcional && !regras[n.opcional]).map((n) => (
+                  <button
+                    key={n.tipo}
+                    type="button"
+                    className={BOTAO_NEUTRO}
+                    onClick={() => {
+                      mudarRegra(n.opcional!, true);
+                      setNo(n.tipo);
+                    }}
+                  >
+                    + {n.titulo}
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           <aside className={`${PAINEL} h-fit space-y-3 lg:sticky lg:top-4`}>
             <h2 className="text-sm font-bold text-white">{definicao.titulo}</h2>
             <p className="text-xs text-home-muted">{definicao.explicacao}</p>
             {definicao.campos.map(campo)}
+            {definicao.opcional &&
+              (regras[definicao.opcional] ? (
+                <button
+                  type="button"
+                  className={BOTAO_NEUTRO}
+                  onClick={() => mudarRegra(definicao.opcional!, false)}
+                >
+                  Retirar esta etapa do fluxo
+                </button>
+              ) : (
+                <p className="text-[11px] text-home-muted">Etapa fora do fluxo.</p>
+              ))}
             {no === "abordar" && (
               <p className="text-[11px] text-home-muted">
                 Use {"{empresa}"}, {"{cidade}"}, {"{servico}"}, {"{agente}"} e {"{minha_empresa}"}.
@@ -528,6 +626,7 @@ export function CanvasView() {
           {resultado && <ResultadoSimulacao r={resultado} />}
         </section>
       )}
+      {painel?.podeLigarFontePaga && <FontePaga painel={painel} onSalvo={carregar} />}
     </Pagina>
   );
 }

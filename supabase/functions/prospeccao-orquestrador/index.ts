@@ -3,7 +3,8 @@
 // Ação do cron (x-cron-secret): tick.
 // Não cria caminho paralelo de envio: usa lista, campanha e fila iguais às manuais, e o envio
 // continua sendo do wa-send-worker (consentimento, janela, rodízio e teto).
-// Busca somente em fonte sem custo (Geoapify/OSM). Nunca marca autorização de contato.
+// Busca em fonte sem custo (Geoapify/OSM); a paga só se um administrador interno ligou, com teto.
+// Nunca marca autorização de contato.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import {
@@ -17,7 +18,10 @@ import {
   type Regras,
   type Ritmo,
   type Servico,
+  type LinhaRelatorio,
+  type MotivoForaDaAbordagem,
   NOME_DIA_SEMANA,
+  agrupar,
   assinatura,
   dataBrasilia,
   descricaoDoServico,
@@ -26,6 +30,8 @@ import {
   erroNoDia,
   erroNasMensagens,
   estadoDoChip,
+  estadoDoLead,
+  sugestoes,
   horaBrasilia,
   instanteBrasilia,
   mensagemPara,
@@ -59,6 +65,12 @@ type Config = {
   pausa_motivo: string | null;
   exige_conferencia: boolean;
   ativada_por: string | null;
+  fonte_paga: boolean;
+  teto_usd_mes: number;
+  receptivo_ativo: boolean;
+  receptivo_agente_id: string | null;
+  receptivo_numeros: string[];
+  receptivo_regras: Record<string, unknown>;
 };
 
 type Contexto = {
@@ -118,6 +130,7 @@ async function carregarContexto(admin: Db, orgId: string): Promise<Contexto | nu
       janelaFim: String(d.janela_fim).slice(0, 5),
       vendedorId: (d.vendedor_id as string) ?? null,
       pausado: d.pausado === true,
+      bairro: String(d.bairro ?? ""),
     })),
     servicos: new Map(
       (servicos ?? []).map((s: Record<string, unknown>) => [
@@ -229,8 +242,11 @@ async function chamarBusca(
 ): Promise<void> {
   const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
   let ultimoErro = "";
-  // Fonte gratuita com chave quando houver; senão, mapa aberto. Nunca fonte paga.
-  for (const fonte of ["geoapify", "osm"]) {
+  // Gratuitas por padrão. A paga entra só se ligada pelo administrador interno (nunca na
+  // simulação); se o teto do mês não comportar, a busca recusa e cai nas gratuitas.
+  const fontes =
+    !simular && c.config.fonte_paga ? ["apify", "geoapify", "osm"] : ["geoapify", "osm"];
+  for (const fonte of fontes) {
     const resp = await fetch(`${URL_SB()}/functions/v1/search-leads`, {
       method: "POST",
       headers: {
@@ -249,6 +265,7 @@ async function chamarBusca(
         fonte,
         simular,
         buscarEmails: !simular && c.regras.buscarContatosNoSite,
+        ...(dia.bairro?.trim() ? { bairro: dia.bairro.trim() } : {}),
         ...(c.regras.raioKm > 0 ? { raio_km: c.regras.raioKm } : {}),
       }),
     });
@@ -303,7 +320,7 @@ async function simular(admin: Db, c: Contexto, actor: string) {
   const buscas = new Map<string, Record<string, unknown>>();
   const resultado = [];
   for (const dia of dias) {
-    const chave = `${dia.nicho}|${dia.cidade}|${dia.uf}|${dia.quantidade}`;
+    const chave = `${dia.nicho}|${dia.cidade}|${dia.uf}|${dia.bairro ?? ""}|${dia.quantidade}`;
     let contagem = buscas.get(chave);
     if (!contagem) {
       contagem = {};
@@ -512,8 +529,13 @@ async function buscarELista(admin: Db, c: Contexto, dia: DiaPlano, exec: Execuca
 function promptDaCampanha(c: Contexto, servico: Servico): string {
   return [
     descricaoDoServico(servico),
-    c.regras.perguntas.length
-      ? `Perguntas de qualificação desta prospecção (uma por vez, no máximo 3): ${c.regras.perguntas.join("; ")}.`
+    !c.regras.qualificarAtivo
+      ? "Este fluxo não tem etapa de qualificação: não faça perguntas de qualificação."
+      : c.regras.perguntas.length
+        ? `Perguntas de qualificação desta prospecção (uma por vez, no máximo 3): ${c.regras.perguntas.join("; ")}.`
+        : null,
+    !c.regras.agendarAtivo
+      ? "Este fluxo não agenda: não ofereça nem confirme horários; quem combina é o vendedor."
       : null,
   ]
     .filter(Boolean)
@@ -561,7 +583,7 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
   const { data: leads, error } = await admin
     .from("leads")
     .select(
-      "id,business_name,whatsapp,phone,website,rating,whatsapp_opt_in,whatsapp_opt_in_at,whatsapp_consent_source,whatsapp_consent_purpose,whatsapp_opt_out,last_contacted_at",
+      "id,business_name,whatsapp,phone,website,instagram_url,rating,whatsapp_opt_in,whatsapp_opt_in_at,whatsapp_consent_source,whatsapp_consent_purpose,whatsapp_opt_out,last_contacted_at",
     )
     .eq("org_id", c.orgId)
     .eq("list_id", exec.list_id);
@@ -670,6 +692,7 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
         notify_seller_id: exec.vendedor_id ?? dia.vendedorId,
         sdr_name: c.agente?.campos?.nomeAgente ?? "",
         company_offer: servico.nome,
+        fluxo: { agendar: c.regras.agendarAtivo, aoInteresse: c.regras.aoInteresse },
       },
       allowed_instance_ids: chips.map((x) => x.id),
       send_window_start: dia.janelaInicio,
@@ -1038,6 +1061,7 @@ async function tickDaConta(admin: Db, orgId: string): Promise<string> {
       await abordar(admin, c, dia, exec, actor);
     }
     await retomar(admin, c, dia);
+    await sincronizarEstados(admin, c).catch((e) => console.error("prospeccao estados", String(e)));
     if (exec.campanha_id) {
       const { count } = await admin
         .from("wa_envios")
@@ -1059,6 +1083,214 @@ async function tickDaConta(admin: Db, orgId: string): Promise<string> {
     await registrar(admin, orgId, "orquestrador", "erro", { execucao_id: exec.id, erro: msg });
     return `erro: ${msg}`;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Estado de cada lead da prospecção (e do receptivo), com histórico das mudanças.
+// ---------------------------------------------------------------------------
+function contextoVazio(orgId: string): Contexto {
+  return {
+    orgId,
+    config: { somente_numeros: [] } as unknown as Config,
+    semana: [],
+    servicos: new Map(),
+    regras: regrasDoFluxo(null),
+    fluxoVersao: null,
+    agente: null,
+    empresa: "",
+  };
+}
+
+// Linhas do banco sem tipo gerado.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Linha = Record<string, any>;
+
+async function emBlocos<T>(ids: string[], buscar: (bloco: string[]) => Promise<T[]>): Promise<T[]> {
+  const tudo: T[] = [];
+  for (let i = 0; i < ids.length; i += 150) tudo.push(...(await buscar(ids.slice(i, i + 150))));
+  return tudo;
+}
+
+async function sincronizarEstados(admin: Db, c: Contexto) {
+  const { data: execs, error } = await admin
+    .from("prospeccao_execucoes")
+    .select("data,nicho,cidade,servico_id,vendedor_id,list_id,campanha_id")
+    .eq("org_id", c.orgId)
+    .order("data", { ascending: false })
+    .limit(60);
+  falha(error, "execuções");
+  const porLista = new Map<string, Record<string, string>>(
+    (execs ?? [])
+      .filter((e: { list_id: string | null }) => e.list_id)
+      .map((e: Record<string, string>) => [e.list_id, e]),
+  );
+  const campanhas = (execs ?? [])
+    .map((e: { campanha_id: string }) => e.campanha_id)
+    .filter(Boolean);
+
+  const colunas =
+    "id,list_id,business_name,city,category,status,whatsapp,phone,website,instagram_url,rating,origem_estrategia,created_at,last_contacted_at,whatsapp_opt_in,whatsapp_opt_in_at,whatsapp_consent_source,whatsapp_consent_purpose,whatsapp_opt_out";
+  const doFluxo = await emBlocos([...porLista.keys()], async (bloco) => {
+    const { data } = await admin
+      .from("leads")
+      .select(colunas)
+      .eq("org_id", c.orgId)
+      .in("list_id", bloco)
+      .limit(1000);
+    return (data ?? []) as Linha[];
+  });
+  const { data: receptivos } = await admin
+    .from("leads")
+    .select(colunas)
+    .eq("org_id", c.orgId)
+    .eq("origem_estrategia", "receptivo")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  const leads = [
+    ...new Map([...doFluxo, ...((receptivos ?? []) as Linha[])].map((l) => [l.id, l])).values(),
+  ].slice(0, 2000);
+  if (!leads.length) return [];
+  const ids = leads.map((l) => l.id as string);
+
+  const porLead = async (tabela: string, campos: string) =>
+    await emBlocos(ids, async (bloco) => {
+      const { data } = await admin
+        .from(tabela)
+        .select(campos)
+        .eq("org_id", c.orgId)
+        .in("lead_id", bloco)
+        .limit(2000);
+      return (data ?? []) as Linha[];
+    });
+  const [envios, mensagens, conversas, reunioes, historico, membros] = await Promise.all([
+    porLead("wa_envios", "lead_id,campanha_id,status,stage,accepted_at"),
+    porLead("wa_mensagens", "lead_id,direcao"),
+    porLead("wa_conversas", "lead_id,ai_turns_count,atendimento_humano_desde"),
+    porLead("agenda_compromissos", "lead_id,status,fim"),
+    emBlocos(ids, async (bloco) => {
+      const { data } = await admin
+        .from("prospeccao_lead_estados")
+        .select("lead_id,estado,motivo,comandado_por,created_at")
+        .eq("org_id", c.orgId)
+        .in("lead_id", bloco)
+        .order("id", { ascending: false })
+        .limit(1000);
+      return (data ?? []) as Linha[];
+    }),
+    admin.from("memberships").select("user_id").eq("org_id", c.orgId),
+  ]);
+  const { data: perfis } = await admin
+    .from("profiles")
+    .select("id,full_name,email")
+    .in(
+      "id",
+      (membros.data ?? []).map((m: { user_id: string }) => m.user_id),
+    );
+  const nomeDe = new Map<string, string>(
+    (perfis ?? []).map((p: Record<string, string>) => [p.id, p.full_name || p.email]),
+  );
+
+  const agrupados = (linhas: Linha[]) => {
+    const m = new Map<string, Linha[]>();
+    for (const l of linhas) m.set(l.lead_id, [...(m.get(l.lead_id) ?? []), l]);
+    return m;
+  };
+  const eEnvios = agrupados(envios.filter((e) => campanhas.includes(e.campanha_id)));
+  const eMsgs = agrupados(mensagens);
+  const eConv = agrupados(conversas);
+  const eReu = agrupados(reunioes);
+  const eHist = agrupados(historico);
+  const agora = new Date().toISOString();
+  const novos: Record<string, unknown>[] = [];
+
+  const saida = leads.map((l) => {
+    const exec = porLista.get(l.list_id);
+    const env = (eEnvios.get(l.id) ?? []).filter((e) => ENVIADOS.includes(e.status));
+    const msgs = eMsgs.get(l.id) ?? [];
+    const conv = eConv.get(l.id) ?? [];
+    const respostas = msgs.filter((m) => m.direcao === "in").length;
+    const reuniao = (eReu.get(l.id) ?? []).some((r) => r.status === "agendado" && r.fim > agora);
+    const enviado = env.some((e) => e.stage === "initial");
+    const motivoLead: MotivoForaDaAbordagem | null = motivoFora(
+      l,
+      c.regras,
+      c.config.somente_numeros ?? [],
+    );
+    const e = estadoDoLead({
+      optOut: l.whatsapp_opt_out === true,
+      statusPipeline: l.status,
+      jaContatadoAntes: Boolean(l.last_contacted_at),
+      enviado,
+      retomadas: env.filter((x) => x.stage !== "initial").length,
+      respostas,
+      respostasDaIa: conv.reduce((t, x) => t + Number(x.ai_turns_count ?? 0), 0),
+      humanoNaConversa: conv.some((x) => x.atendimento_humano_desde),
+      reuniaoFutura: reuniao,
+      motivoFora: motivoLead,
+    });
+    const hist = eHist.get(l.id) ?? [];
+    if (hist[0]?.estado !== e.estado) {
+      novos.push({
+        org_id: c.orgId,
+        lead_id: l.id,
+        estado: e.estado,
+        motivo: e.motivo,
+        comandado_por: e.comando,
+      });
+      hist.unshift({ ...e, comandado_por: e.comando, created_at: agora });
+    }
+    const inicial = env.find((x) => x.stage === "initial" && x.accepted_at);
+    const servico = exec ? c.servicos.get(exec.servico_id) : undefined;
+    return {
+      lead: {
+        id: l.id,
+        empresa: l.business_name,
+        cidade: l.city,
+        origem: l.origem_estrategia === "receptivo" ? "Chamou primeiro" : "Google Maps",
+        captadoEm: l.created_at,
+        telefoneFinal: String(l.whatsapp ?? l.phone ?? "")
+          .replace(/\D/g, "")
+          .slice(-4),
+        temNumero: Boolean(l.whatsapp ?? l.phone),
+        autorizacao:
+          l.whatsapp_opt_in && l.whatsapp_consent_source
+            ? {
+                origem: l.whatsapp_consent_source,
+                finalidade: l.whatsapp_consent_purpose,
+                em: l.whatsapp_opt_in_at,
+              }
+            : null,
+        estado: e.estado,
+        historico: hist.slice(0, 10).map((h) => ({
+          estado: h.estado,
+          motivo: h.motivo,
+          comando: h.comandado_por,
+          em: h.created_at,
+        })),
+      },
+      relatorio: {
+        nicho: exec?.nicho ?? l.category ?? "Receptivo",
+        servico: servico?.nome ?? (exec ? "Serviço removido" : "Receptivo"),
+        cidade: exec?.cidade ?? l.city ?? "",
+        vendedor: exec?.vendedor_id ? (nomeDe.get(exec.vendedor_id) ?? "") : "Rodízio",
+        data: exec?.data ?? dataBrasilia(new Date(l.created_at)),
+        abordado: enviado,
+        respondeu: respostas > 0,
+        qualificado:
+          e.estado === "qualificado" ||
+          e.estado === "reuniao_marcada" ||
+          e.estado === "em_negociacao",
+        reuniao,
+        descadastrou: l.whatsapp_opt_out === true,
+        horaEnvio: inicial ? Number(horaBrasilia(new Date(inicial.accepted_at)).slice(0, 2)) : null,
+      } satisfies LinhaRelatorio,
+    };
+  });
+  if (novos.length) {
+    const { error: erroHist } = await admin.from("prospeccao_lead_estados").insert(novos);
+    falha(erroHist, "histórico de estados");
+  }
+  return saida;
 }
 
 // ---------------------------------------------------------------------------
@@ -1221,6 +1453,16 @@ async function painel(admin: Db, orgId: string) {
           modoTeste: (c.config.somente_numeros ?? []).map((n) => n.replace(/\D/g, "").slice(-4)),
         }
       : null,
+    fontePaga: {
+      ligada: c?.config.fonte_paga === true,
+      tetoUsd: Number(c?.config.teto_usd_mes ?? 0),
+    },
+    receptivo: {
+      ativo: c?.config.receptivo_ativo === true,
+      agenteContaId: c?.config.receptivo_agente_id ?? null,
+      numeros: c?.config.receptivo_numeros ?? [],
+      regras: c?.config.receptivo_regras ?? {},
+    },
     execucao: exec,
     numeros: {
       captados: exec?.contagens?.captados ?? 0,
@@ -1291,7 +1533,9 @@ Deno.serve(async (req) => {
       admin,
       userClient,
       requestedOrgId: body.org_id,
-      permission: acao === "painel" ? "view_dashboard" : "manage_campaigns",
+      permission: ["painel", "leads", "relatorio"].includes(acao)
+        ? "view_dashboard"
+        : "manage_campaigns",
     });
   } catch (error) {
     const f = whatsappAuthorizationFailure(error);
@@ -1299,7 +1543,103 @@ Deno.serve(async (req) => {
   }
 
   try {
-    if (acao === "painel") return json(await painel(admin, auth.orgId), 200, req);
+    if (acao === "painel") {
+      const dados = await painel(admin, auth.orgId);
+      return json({ ...dados, podeLigarFontePaga: auth.isSuperAdmin }, 200, req);
+    }
+
+    if (acao === "leads" || acao === "relatorio") {
+      const c = await carregarContexto(admin, auth.orgId);
+      const contexto = c ?? contextoVazio(auth.orgId);
+      const linhas = await sincronizarEstados(admin, contexto);
+      if (acao === "leads") return json({ leads: linhas.map((l) => l.lead) }, 200, req);
+      const dias = [1, 7, 30].includes(Number(body.dias)) ? Number(body.dias) : 7;
+      const desde = dataBrasilia(new Date(Date.now() - (dias - 1) * 86400_000));
+      const rel = linhas.map((l) => l.relatorio).filter((l) => l.data >= desde);
+      return json(
+        {
+          dias,
+          total:
+            agrupar(
+              rel.map((l) => ({ ...l, data: "total" })),
+              "data",
+            )[0] ?? null,
+          porDia: agrupar(rel, "data"),
+          porNicho: agrupar(rel, "nicho"),
+          porServico: agrupar(rel, "servico"),
+          porCidade: agrupar(rel, "cidade"),
+          porVendedor: agrupar(rel, "vendedor"),
+          sugestoes: sugestoes(linhas.map((l) => l.relatorio)),
+        },
+        200,
+        req,
+      );
+    }
+
+    if (acao === "configurar_fonte") {
+      // Gasta o saldo da plataforma: só o administrador interno decide.
+      if (!auth.isSuperAdmin) {
+        return json({ error: "Só o administrador interno liga a fonte paga." }, 403, req);
+      }
+      const ligada = body.fonte_paga === true;
+      const teto = Math.min(Math.max(Number(body.teto_usd_mes) || 0, 0), 500);
+      if (ligada && teto <= 0) {
+        return json({ error: "Defina o teto mensal em dólar antes de ligar." }, 422, req);
+      }
+      const { error } = await admin
+        .from("prospeccao_config")
+        .upsert(
+          { org_id: auth.orgId, fonte_paga: ligada, teto_usd_mes: teto },
+          { onConflict: "org_id" },
+        );
+      falha(error, "fonte paga");
+      await registrar(
+        admin,
+        auth.orgId,
+        "buscar",
+        ligada ? `fonte paga ligada (teto US$ ${teto})` : "fonte paga desligada",
+      );
+      return json({ ok: true }, 200, req);
+    }
+
+    if (acao === "configurar_receptivo") {
+      let agente: string | null = null;
+      if (typeof body.agente_conta_id === "string" && body.agente_conta_id) {
+        const { data } = await admin
+          .from("wa_agentes_conta")
+          .select("id")
+          .eq("id", body.agente_conta_id)
+          .eq("org_id", auth.orgId)
+          .maybeSingle();
+        agente = data?.id ?? null;
+      }
+      if (body.ativo === true && !agente) {
+        return json({ error: "Escolha o agente que vai atender antes de ligar." }, 422, req);
+      }
+      const regras = (body.regras ?? {}) as Record<string, unknown>;
+      const txt = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 2000) : "");
+      const { error } = await admin.from("prospeccao_config").upsert(
+        {
+          org_id: auth.orgId,
+          receptivo_ativo: body.ativo === true,
+          receptivo_agente_id: agente,
+          receptivo_numeros: (Array.isArray(body.numeros) ? body.numeros : [])
+            .map((n: unknown) => String(n).replace(/\D/g, ""))
+            .filter((n: string) => n.length >= 8)
+            .slice(0, 20),
+          receptivo_regras: {
+            boasVindas: txt(regras.boasVindas),
+            duvidas: txt(regras.duvidas),
+            perguntas: txt(regras.perguntas),
+            agendar: regras.agendar !== false,
+          },
+        },
+        { onConflict: "org_id" },
+      );
+      falha(error, "receptivo");
+      await registrar(admin, auth.orgId, "receptivo", body.ativo === true ? "ligado" : "desligado");
+      return json({ ok: true }, 200, req);
+    }
 
     if (acao === "configurar") {
       const e = (body.config ?? {}) as Record<string, unknown>;

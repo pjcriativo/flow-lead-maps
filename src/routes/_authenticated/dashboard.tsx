@@ -53,6 +53,8 @@ import { HomePremiumView } from "@/components/home-premium/HomePremiumView";
 import { CanvasView } from "@/components/prospeccao/CanvasView";
 import { SemanaView } from "@/components/prospeccao/SemanaView";
 import { ServicosView } from "@/components/prospeccao/ServicosView";
+import { EstadoLeadsView } from "@/components/prospeccao/EstadoLeadsView";
+import { DesempenhoView } from "@/components/prospeccao/DesempenhoView";
 import { FlowMarketingPage } from "@/components/marketing-ai/FlowMarketingPage";
 import { AgentesEstrategiasPage } from "@/components/marketing-ai/agentes/AgentesEstrategiasPage";
 import { MarketingConteudoPage } from "@/components/marketing-ai/conteudos/MarketingConteudoPage";
@@ -281,6 +283,8 @@ function Dashboard() {
           section === "semana" ||
           section === "canvas" ||
           section === "servicos" ||
+          section === "estados" ||
+          section === "desempenho" ||
           section === "listas" ||
           section === "pipeline" ||
           section === "campanhas" ||
@@ -340,6 +344,8 @@ function Dashboard() {
             section === "semana" ||
             section === "canvas" ||
             section === "servicos" ||
+            section === "estados" ||
+            section === "desempenho" ||
             section === "leads" ||
             section === "pipeline" ||
             section === "campanhas" ||
@@ -358,6 +364,8 @@ function Dashboard() {
             section !== "semana" &&
             section !== "canvas" &&
             section !== "servicos" &&
+            section !== "estados" &&
+            section !== "desempenho" &&
             section !== "leads" &&
             section !== "pipeline" &&
             section !== "campanhas" &&
@@ -392,6 +400,8 @@ function Dashboard() {
         {section === "semana" && <SemanaView />}
         {section === "canvas" && <CanvasView />}
         {section === "servicos" && <ServicosView />}
+        {section === "estados" && <EstadoLeadsView />}
+        {section === "desempenho" && <DesempenhoView />}
         {section === "buscar" && (
           <GoogleMapsPremiumView
             isSuperAdmin={userProfile?.is_super_admin === true}

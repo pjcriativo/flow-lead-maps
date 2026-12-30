@@ -114,6 +114,8 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
       { label: "Minha semana", section: "semana", icon: CalendarRange },
       { label: "Canvas", section: "canvas", icon: Waypoints },
       { label: "Serviços", section: "servicos", icon: Briefcase },
+      { label: "Estado dos leads", section: "estados", icon: ListChecks },
+      { label: "Desempenho", section: "desempenho", icon: BarChart3 },
       { label: "Gestão", icon: LayoutDashboard, managementGroup: true },
       { label: "Campanhas", section: "campanhas", icon: Megaphone },
       { label: "Flow Marketing AI", section: "marketing", icon: Sparkles, badge: "Em breve" },

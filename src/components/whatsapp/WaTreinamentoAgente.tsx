@@ -1,6 +1,6 @@
 // Treinamento do agente: a conta edita a CÓPIA dela do modelo. Campos simples compõem o system
 // prompt; quem quiser abre o prompt completo e edita em texto livre. Nada muda sem salvar.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2, RotateCcw, Save, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -15,6 +15,7 @@ import {
   salvarTreinamento,
   type AgenteDaConta,
 } from "@/services/agentes-conta";
+import { listarScripts, type WaScript } from "@/services/whatsapp";
 
 const TONS: { valor: TreinamentoCampos["tom"]; rotulo: string }[] = [
   { valor: "consultivo", rotulo: "Consultivo" },
@@ -42,6 +43,12 @@ export function WaTreinamentoAgente({
   const [promptTexto, setPromptTexto] = useState(agente.prompt);
   const [ocupado, setOcupado] = useState<"salvar" | "restaurar" | null>(null);
   const [confirmacao, setConfirmacao] = useState<string | null>(null);
+  const [roteiros, setRoteiros] = useState<WaScript[]>([]);
+  useEffect(() => {
+    listarScripts()
+      .then((l) => setRoteiros(l.filter((r) => r.mensagem?.trim())))
+      .catch(() => toast.error("Não foi possível carregar os seus roteiros."));
+  }, []);
 
   const promptDosCampos = useMemo(
     () => (base ? promptDoTreinamento(base, campos) : agente.prompt),
@@ -177,6 +184,44 @@ export function WaTreinamentoAgente({
               o vendedor.
             </span>
           </label>
+          <div className="text-xs font-semibold text-white/90 sm:col-span-2">
+            <label className="block">
+              Usar um roteiro de Meus roteiros
+              <select
+                className={entrada}
+                value=""
+                disabled={promptLivre}
+                onChange={(e) => {
+                  const r = roteiros.find((x) => x.id === e.target.value);
+                  if (r) mudar("roteiro", (r.mensagem ?? "").slice(0, 4000));
+                }}
+              >
+                <option value="">
+                  {roteiros.length ? "Escolha para copiar o texto" : "Nenhum roteiro salvo ainda"}
+                </option>
+                {roteiros.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <textarea
+              aria-label="Roteiro que o agente segue"
+              className={entrada}
+              rows={4}
+              maxLength={4000}
+              disabled={promptLivre}
+              value={campos.roteiro}
+              placeholder="Roteiro que o agente segue nas respostas (opcional)"
+              onChange={(e) => mudar("roteiro", e.target.value)}
+            />
+            <span className="mt-1 block text-[11px] font-normal text-home-muted">
+              {promptLivre
+                ? "Com o prompt em texto livre, escreva o roteiro direto no prompt abaixo."
+                : "É uma cópia: se mudar o roteiro salvo, escolha de novo aqui e salve."}
+            </span>
+          </div>
           <label className="block text-xs font-semibold text-white/90">
             Tom de voz
             <select

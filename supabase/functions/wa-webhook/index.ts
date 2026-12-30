@@ -26,6 +26,7 @@ import {
   normalizeReceiptEvent,
   normalizeWhatsappTimestamp,
 } from "../_shared/whatsapp-conversation.ts";
+import { ativarReceptivo } from "../_shared/receptivo.ts";
 
 function pick(obj: unknown, paths: string[]): unknown {
   for (const p of paths) {
@@ -312,7 +313,19 @@ async function handleWebhook(req: Request): Promise<Response> {
       .eq("org_id", inst.org_id)
       .maybeSingle();
 
-    const iaAtiva = Boolean(convAi?.ai_enabled && !convAi?.ai_paused);
+    let iaAtiva = Boolean(convAi?.ai_enabled && !convAi?.ai_paused);
+    // Atendimento receptivo: desligado por padrão. Só assume conversa que a pessoa começou.
+    if (!iaAtiva && convAi) {
+      iaAtiva = await ativarReceptivo(admin, {
+        orgId: inst.org_id,
+        instanciaId: inst.id,
+        userId: inst.user_id ?? null,
+        conversaId: convAi.id,
+      }).catch((err) => {
+        console.error("wa-webhook receptivo failed", err instanceof Error ? err.message : "erro");
+        return false;
+      });
+    }
 
     // Foto e áudio do cliente entram no histórico sempre (arquivo guardado). Com a IA ligada a
     // leitura/transcrição vem logo abaixo; com a IA pausada fica a nota dizendo que não foi lida.

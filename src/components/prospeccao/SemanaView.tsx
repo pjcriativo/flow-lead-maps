@@ -243,6 +243,15 @@ export function SemanaView() {
                   />
                 </label>
               </div>
+              <label className={ROTULO}>
+                Bairro ou região (opcional)
+                <input
+                  className={CAMPO}
+                  placeholder="Vazio = cidade toda"
+                  value={d.bairro ?? ""}
+                  onChange={(e) => mudar(d.diaSemana, { bairro: e.target.value })}
+                />
+              </label>
               <div className="grid grid-cols-[1fr_80px] gap-2">
                 <label className={ROTULO}>
                   Serviço

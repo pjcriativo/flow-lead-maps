@@ -9,7 +9,10 @@ import {
   REGRAS_PADRAO,
   regrasDoFluxo,
   type DiaPlano,
+  type Comando,
   type EstadoChip,
+  type EstadoLead,
+  type Grupo,
   type NomeRitmo,
   type Regras,
   type Servico,
@@ -89,6 +92,7 @@ export function semanaVazia(): DiaPlano[] {
     janelaFim: "18:30",
     vendedorId: null,
     pausado: false,
+    bairro: "",
   }));
 }
 
@@ -114,6 +118,7 @@ export async function carregarSemana(): Promise<DiaPlano[]> {
       janelaFim: String(l.janela_fim).slice(0, 5),
       vendedorId: (l.vendedor_id as string) ?? null,
       pausado: l.pausado === true,
+      bairro: String(l.bairro ?? ""),
     };
   });
 }
@@ -133,6 +138,7 @@ export async function salvarSemana(semana: DiaPlano[]): Promise<void> {
       janela_fim: d.janelaFim,
       vendedor_id: d.vendedorId,
       pausado: d.pausado,
+      bairro: (d.bairro ?? "").trim(),
       updated_at: new Date().toISOString(),
     })),
     { onConflict: "org_id,dia_semana" },
@@ -291,6 +297,78 @@ export type Simulacao = {
 };
 
 export const simular = () => chamar<Simulacao>("simular");
+
+export type LeadDaProspeccao = {
+  id: string;
+  empresa: string;
+  cidade: string | null;
+  origem: string;
+  captadoEm: string;
+  telefoneFinal: string;
+  temNumero: boolean;
+  autorizacao: { origem: string; finalidade: string | null; em: string | null } | null;
+  estado: EstadoLead;
+  historico: { estado: EstadoLead; motivo: string; comando: Comando; em: string }[];
+};
+export type Relatorio = {
+  dias: number;
+  total: Grupo | null;
+  porDia: Grupo[];
+  porNicho: Grupo[];
+  porServico: Grupo[];
+  porCidade: Grupo[];
+  porVendedor: Grupo[];
+  sugestoes: {
+    nichos: { nicho: string; taxaResposta: number; reunioes: number }[];
+    melhorHora: number | null;
+  };
+};
+export const listarLeadsDaProspeccao = () => chamar<{ leads: LeadDaProspeccao[] }>("leads");
+export const carregarRelatorio = (dias: number) => chamar<Relatorio>("relatorio", { dias });
+
+/** Registro individual, o mesmo da ficha do lead: origem e finalidade informadas por uma pessoa. */
+export async function registrarAutorizacao(
+  leadId: string,
+  origem: string,
+  finalidade: string,
+): Promise<void> {
+  if (!origem.trim() || !finalidade.trim()) throw new Error("Informe a origem e a finalidade.");
+  const org = await getActiveOrganizationContext();
+  const { error } = await supabase
+    .from("leads")
+    .update({
+      whatsapp_opt_in: true,
+      whatsapp_opt_in_at: new Date().toISOString(),
+      whatsapp_consent_source: origem.trim().slice(0, 120),
+      whatsapp_consent_purpose: finalidade.trim().slice(0, 120),
+    })
+    .eq("id", leadId)
+    .eq("org_id", org.orgId)
+    .eq("whatsapp_opt_out", false);
+  if (error) throw new Error("Não foi possível registrar a autorização.");
+}
+
+export const configurarFontePaga = (ligada: boolean, tetoUsd: number) =>
+  chamar<{ ok: boolean }>("configurar_fonte", { fonte_paga: ligada, teto_usd_mes: tetoUsd });
+
+export type RegrasReceptivo = {
+  boasVindas?: string;
+  duvidas?: string;
+  perguntas?: string;
+  agendar?: boolean;
+};
+export const configurarReceptivo = (r: {
+  ativo: boolean;
+  agenteContaId: string | null;
+  numeros: string[];
+  regras: RegrasReceptivo;
+}) =>
+  chamar<{ ok: boolean }>("configurar_receptivo", {
+    ativo: r.ativo,
+    agente_conta_id: r.agenteContaId,
+    numeros: r.numeros,
+    regras: r.regras,
+  });
 export const ativar = () => chamar<{ ok: boolean }>("ativar");
 export const pausar = () => chamar<{ ok: boolean }>("pausar");
 export const desativar = () => chamar<{ ok: boolean }>("desativar");
@@ -343,6 +421,14 @@ export type Painel = {
   registros: { no: string; resultado: string; erro: string | null; created_at: string }[];
   chips: SaudeChip[];
   alertas: string[];
+  fontePaga?: { ligada: boolean; tetoUsd: number };
+  podeLigarFontePaga?: boolean;
+  receptivo?: {
+    ativo: boolean;
+    agenteContaId: string | null;
+    numeros: string[];
+    regras: RegrasReceptivo;
+  };
 };
 
 export const carregarPainel = () => chamar<Painel>("painel");

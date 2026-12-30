@@ -74,14 +74,23 @@ export type Regras = {
   recuperacaoDias: number;
   recuperacaoMensagem: string;
   maxRespostas: number;
+  exigirSite: boolean;
+  exigirInstagram: boolean;
+  /** 0 = quem já foi abordado nunca mais entra. */
+  descansoDias: number;
+  qualificarAtivo: boolean;
+  agendarAtivo: boolean;
+  /** Ramificação da decisão: quando há interesse, a IA segue ou o vendedor assume. */
+  aoInteresse: "ia" | "vendedor";
 };
 
 export type CampoRegra = {
   chave: keyof Regras;
   rotulo: string;
-  tipo: "numero" | "sim_nao" | "texto" | "lista";
+  tipo: "numero" | "sim_nao" | "texto" | "lista" | "escolha";
   min?: number;
   max?: number;
+  opcoes?: { valor: string; rotulo: string }[];
 };
 
 export type DefinicaoNo = {
@@ -91,6 +100,10 @@ export type DefinicaoNo = {
   campos: CampoRegra[];
   /** Onde a regra é configurada ou por que ela é fixa. */
   nota?: string;
+  /** Etapa que pode ser retirada do fluxo: a chave liga e desliga a execução. */
+  opcional?: "qualificarAtivo" | "agendarAtivo" | "followupAtivo" | "recuperacaoAtiva";
+  /** Ramificações depois do nó, escritas a partir das regras atuais. */
+  ramos?: (r: Regras) => { se: string; entao: string }[];
 };
 
 export const NOS: DefinicaoNo[] = [
@@ -118,6 +131,15 @@ export const NOS: DefinicaoNo[] = [
     campos: [
       { chave: "exigirWhatsapp", rotulo: "Exigir WhatsApp ou telefone", tipo: "sim_nao" },
       { chave: "apenasSemSite", rotulo: "Só empresas sem site", tipo: "sim_nao" },
+      { chave: "exigirSite", rotulo: "Só empresas com site", tipo: "sim_nao" },
+      { chave: "exigirInstagram", rotulo: "Só empresas com Instagram", tipo: "sim_nao" },
+      {
+        chave: "descansoDias",
+        rotulo: "Dias de descanso de quem não respondeu (0 = nunca repetir)",
+        tipo: "numero",
+        min: 0,
+        max: 365,
+      },
       {
         chave: "notaMinima",
         rotulo: "Nota mínima (quando a fonte informa)",
@@ -147,33 +169,65 @@ export const NOS: DefinicaoNo[] = [
     explicacao: "Quem responde segue para a qualificação; quem não responde vai ao follow-up.",
     campos: [],
     nota: "O prazo é o intervalo do follow-up.",
+    ramos: (r) => [
+      { se: "Respondeu", entao: r.qualificarAtivo ? "Qualificar" : "Decisão" },
+      {
+        se: "Não respondeu",
+        entao: r.followupAtivo
+          ? `Follow-up em ${r.followupIntervaloDias} dia(s)`
+          : r.recuperacaoAtiva
+            ? `Recuperação em ${r.recuperacaoDias} dias`
+            : "Encerrar",
+      },
+    ],
   },
   {
     tipo: "qualificar",
     titulo: "Qualificar",
     explicacao: "Até 3 perguntas essenciais; lê texto, áudio e imagem.",
     campos: [{ chave: "perguntas", rotulo: "Perguntas (uma por linha, até 3)", tipo: "lista" }],
+    opcional: "qualificarAtivo",
   },
   {
     tipo: "decisao",
     titulo: "Decisão",
     explicacao: "Interessado, sem interesse, proposta, preço, pergunta específica ou parar.",
-    campos: [],
+    campos: [
+      {
+        chave: "aoInteresse",
+        rotulo: "Quando houver interesse",
+        tipo: "escolha",
+        opcoes: [
+          { valor: "ia", rotulo: "A IA confirma, avisa o vendedor e segue" },
+          { valor: "vendedor", rotulo: "Transferir em silêncio para o vendedor" },
+        ],
+      },
+    ],
     nota: "Regra fixa: parar descadastra; sem interesse encerra sem descadastrar.",
+    ramos: (r) => [
+      {
+        se: "Interessado",
+        entao: r.aoInteresse === "vendedor" ? "Vendedor" : r.agendarAtivo ? "Agendar" : "Avisar",
+      },
+      { se: "Preço ou pergunta específica", entao: "Vendedor" },
+      { se: "Sem interesse", entao: "Encerrar" },
+      { se: "Pediu para parar", entao: "Descadastrar" },
+    ],
   },
   {
     tipo: "agendar",
     titulo: "Agendar",
     explicacao: "Oferece até 3 horários livres da agenda interna e programa os lembretes.",
     campos: [],
-    nota: "A disponibilidade do vendedor fica na Agenda.",
+    nota: "A disponibilidade do vendedor fica na Agenda. Sem este nó, quem combina horário é o vendedor.",
+    opcional: "agendarAtivo",
   },
   {
     tipo: "followup",
     titulo: "Follow-up",
     explicacao: "Retoma quem não respondeu. Para na primeira resposta.",
+    opcional: "followupAtivo",
     campos: [
-      { chave: "followupAtivo", rotulo: "Fazer follow-up", tipo: "sim_nao" },
       { chave: "followupTentativas", rotulo: "Tentativas", tipo: "numero", min: 1, max: 2 },
       {
         chave: "followupIntervaloDias",
@@ -189,8 +243,8 @@ export const NOS: DefinicaoNo[] = [
     tipo: "recuperacao",
     titulo: "Recuperação",
     explicacao: "Uma última retomada depois de um período longo sem resposta.",
+    opcional: "recuperacaoAtiva",
     campos: [
-      { chave: "recuperacaoAtiva", rotulo: "Fazer recuperação", tipo: "sim_nao" },
       {
         chave: "recuperacaoDias",
         rotulo: "Dias depois do primeiro contato",
@@ -261,12 +315,28 @@ export const REGRAS_PADRAO: Regras = {
   recuperacaoMensagem:
     "Olá, {empresa}. Falamos um tempo atrás sobre {servico}. O momento agora é outro?",
   maxRespostas: 8,
+  exigirSite: false,
+  exigirInstagram: false,
+  descansoDias: 0,
+  qualificarAtivo: true,
+  agendarAtivo: true,
+  aoInteresse: "ia",
 };
 
 export type ModeloFluxo = { id: string; nome: string; regras: Partial<Regras> };
 
 export const MODELOS_DE_FLUXO: ModeloFluxo[] = [
   { id: "servico", nome: "Prospecção de serviço (genérico)", regras: {} },
+  {
+    id: "zero",
+    nome: "Fluxo do zero (só o essencial)",
+    regras: {
+      qualificarAtivo: false,
+      agendarAtivo: false,
+      followupAtivo: false,
+      recuperacaoAtiva: false,
+    },
+  },
   {
     id: "clinicas",
     nome: "Prospecção de clínicas",
@@ -337,6 +407,12 @@ export function regrasDoFluxo(bruto: unknown): Regras {
     recuperacaoDias: Math.trunc(num(o.recuperacaoDias, p.recuperacaoDias, 15, 90)),
     recuperacaoMensagem: texto(o.recuperacaoMensagem, p.recuperacaoMensagem),
     maxRespostas: Math.trunc(num(o.maxRespostas, p.maxRespostas, 2, 20)),
+    exigirSite: bool(o.exigirSite, p.exigirSite),
+    exigirInstagram: bool(o.exigirInstagram, p.exigirInstagram),
+    descansoDias: Math.trunc(num(o.descansoDias, p.descansoDias, 0, 365)),
+    qualificarAtivo: bool(o.qualificarAtivo, p.qualificarAtivo),
+    agendarAtivo: bool(o.agendarAtivo, p.agendarAtivo),
+    aoInteresse: o.aoInteresse === "vendedor" ? "vendedor" : "ia",
   };
 }
 
@@ -568,6 +644,7 @@ export type DiaPlano = {
   janelaFim: string;
   vendedorId: string | null;
   pausado: boolean;
+  bairro?: string;
 };
 
 export function diaCompleto(d: DiaPlano): boolean {
@@ -608,6 +685,7 @@ export function assinatura(semana: DiaPlano[], c: ConfigAssinada): string {
       d.janelaInicio.slice(0, 5),
       d.janelaFim.slice(0, 5),
       d.vendedorId,
+      ...(d.bairro?.trim() ? [d.bairro.trim()] : []),
     ]);
   return JSON.stringify([
     dias,
@@ -634,6 +712,7 @@ export type LeadBase = {
   whatsapp_consent_purpose?: string | null;
   whatsapp_opt_out?: boolean | null;
   last_contacted_at?: string | null;
+  instagram_url?: string | null;
 };
 
 /** Últimos 8 dígitos: iguala número com e sem 55 e com e sem o 9. */
@@ -646,6 +725,8 @@ export function finalDoNumero(n: string | null | undefined): string {
 export function passaNoFiltro(l: LeadBase, r: Regras): boolean {
   if (r.exigirWhatsapp && finalDoNumero(l.whatsapp ?? l.phone).length < 8) return false;
   if (r.apenasSemSite && l.website) return false;
+  if (r.exigirSite && !l.website) return false;
+  if (r.exigirInstagram && !l.instagram_url) return false;
   // nota ausente não reprova: a fonte gratuita não traz avaliação
   if (r.notaMinima > 0 && typeof l.rating === "number" && l.rating < r.notaMinima) return false;
   return true;
@@ -665,7 +746,10 @@ export function motivoFora(
     const fim = finalDoNumero(l.whatsapp ?? l.phone);
     if (!somenteNumeros.some((n) => finalDoNumero(n) === fim)) return "fora_do_teste";
   } else {
-    if (l.last_contacted_at) return "ja_abordado";
+    const descansou =
+      r.descansoDias > 0 &&
+      Date.now() - Date.parse(l.last_contacted_at ?? "") >= r.descansoDias * 86400_000;
+    if (l.last_contacted_at && !descansou) return "ja_abordado";
     if (!passaNoFiltro(l, r)) return "fora_do_filtro";
   }
   if (
@@ -730,4 +814,158 @@ export function estadoDoChip(c: {
   const teto = tetoDoChipHoje(c.ritmo, c.diasComHistorico);
   if (c.enviadosHoje >= teto) return "em_pausa";
   return teto < c.ritmo.tetoChip ? "aquecendo" : "saudavel";
+}
+
+// ---------------------------------------------------------------------------
+// Estado do lead: um só, visível, calculado a partir do que aconteceu de verdade.
+// ---------------------------------------------------------------------------
+export const ESTADOS_LEAD = {
+  captado: "Captado",
+  pronto: "Pronto para abordar",
+  abordado: "Abordado",
+  respondeu: "Respondeu",
+  em_qualificacao: "Em qualificação",
+  qualificado: "Qualificado",
+  reuniao_marcada: "Reunião marcada",
+  em_negociacao: "Em negociação",
+  nao_qualificado: "Não qualificado",
+  sem_resposta: "Sem resposta",
+  descadastrado: "Descadastrado",
+  bloqueado: "Cliente ou já abordado",
+} as const;
+export type EstadoLead = keyof typeof ESTADOS_LEAD;
+export type Comando = "orquestrador" | "ia" | "vendedor" | "usuario";
+
+export type FatosDoLead = {
+  optOut: boolean;
+  statusPipeline: string | null;
+  jaContatadoAntes: boolean;
+  enviado: boolean;
+  retomadas: number;
+  respostas: number;
+  respostasDaIa: number;
+  humanoNaConversa: boolean;
+  reuniaoFutura: boolean;
+  /** Motivo pelo qual não pode ser abordado agora; null = pode. */
+  motivoFora: MotivoForaDaAbordagem | null;
+};
+
+export function estadoDoLead(f: FatosDoLead): {
+  estado: EstadoLead;
+  motivo: string;
+  comando: Comando;
+} {
+  const r = (estado: EstadoLead, motivo: string, comando: Comando) => ({ estado, motivo, comando });
+  if (f.optOut) return r("descadastrado", "Pediu para não receber mensagens", "ia");
+  if (f.statusPipeline === "won") return r("bloqueado", "Virou cliente", "usuario");
+  if (f.statusPipeline === "lost") return r("nao_qualificado", "Disse não ou foi descartado", "ia");
+  if (f.reuniaoFutura) return r("reuniao_marcada", "Reunião na agenda", "ia");
+  if (f.humanoNaConversa) return r("em_negociacao", "Vendedor assumiu a conversa", "vendedor");
+  if (f.statusPipeline === "proposta_enviada")
+    return r("em_negociacao", "Proposta enviada", "usuario");
+  if (f.statusPipeline === "meeting") return r("qualificado", "Interesse confirmado", "ia");
+  if (f.respostas > 0)
+    return f.respostasDaIa > 0
+      ? r("em_qualificacao", "IA coletando o essencial", "ia")
+      : r("respondeu", "Respondeu a abordagem", "orquestrador");
+  if (f.enviado)
+    return f.retomadas > 0
+      ? r("sem_resposta", `${f.retomadas} retomada(s) sem resposta`, "orquestrador")
+      : r("abordado", "Primeira mensagem enviada", "orquestrador");
+  if (f.motivoFora === "ja_abordado" || f.jaContatadoAntes)
+    return r("bloqueado", "Já abordado antes", "orquestrador");
+  if (f.motivoFora === null) return r("pronto", "Passou nos filtros e tem autorização", "usuario");
+  const porque = {
+    descadastrado: "Descadastrado",
+    ja_abordado: "Já abordado antes",
+    fora_do_filtro: "Não passou nos filtros",
+    fora_do_teste: "Fora do modo de teste",
+    sem_autorizacao: "Sem autorização registrada",
+  }[f.motivoFora];
+  return r("captado", porque, "orquestrador");
+}
+
+// ---------------------------------------------------------------------------
+// Relatórios e sugestão de semana
+// ---------------------------------------------------------------------------
+export type LinhaRelatorio = {
+  nicho: string;
+  servico: string;
+  cidade: string;
+  vendedor: string;
+  data: string;
+  abordado: boolean;
+  respondeu: boolean;
+  qualificado: boolean;
+  reuniao: boolean;
+  descadastrou: boolean;
+  /** Hora (0 a 23, Brasília) do envio que teve resposta. */
+  horaEnvio: number | null;
+};
+
+export type Grupo = {
+  nome: string;
+  captados: number;
+  abordados: number;
+  responderam: number;
+  qualificados: number;
+  reunioes: number;
+  descadastros: number;
+};
+
+export type Dimensao = "data" | "nicho" | "servico" | "cidade" | "vendedor";
+
+export function agrupar(linhas: LinhaRelatorio[], por: Dimensao): Grupo[] {
+  const grupos = new Map<string, Grupo>();
+  for (const l of linhas) {
+    const nome = l[por] || "Não informado";
+    const g = grupos.get(nome) ?? {
+      nome,
+      captados: 0,
+      abordados: 0,
+      responderam: 0,
+      qualificados: 0,
+      reunioes: 0,
+      descadastros: 0,
+    };
+    g.captados++;
+    g.abordados += Number(l.abordado);
+    g.responderam += Number(l.respondeu);
+    g.qualificados += Number(l.qualificado);
+    g.reunioes += Number(l.reuniao);
+    g.descadastros += Number(l.descadastrou);
+    grupos.set(nome, g);
+  }
+  return [...grupos.values()].sort((a, b) =>
+    por === "data"
+      ? b.nome.localeCompare(a.nome)
+      : b.reunioes - a.reunioes || b.responderam - a.responderam,
+  );
+}
+
+/** Abaixo disso não há amostra: melhor não sugerir nada do que sugerir ruído. */
+export const AMOSTRA_MINIMA = 20;
+
+export function sugestoes(linhas: LinhaRelatorio[]) {
+  const nichos = agrupar(linhas, "nicho")
+    .filter((g) => g.abordados >= AMOSTRA_MINIMA)
+    .map((g) => ({
+      nicho: g.nome,
+      taxaResposta: Math.round((g.responderam / g.abordados) * 100),
+      reunioes: g.reunioes,
+    }))
+    .sort((a, b) => b.reunioes - a.reunioes || b.taxaResposta - a.taxaResposta)
+    .slice(0, 3);
+  const horas = new Map<number, { enviados: number; respostas: number }>();
+  for (const l of linhas) {
+    if (l.horaEnvio === null) continue;
+    const h = horas.get(l.horaEnvio) ?? { enviados: 0, respostas: 0 };
+    h.enviados++;
+    h.respostas += Number(l.respondeu);
+    horas.set(l.horaEnvio, h);
+  }
+  const melhor = [...horas.entries()]
+    .filter(([, h]) => h.enviados >= AMOSTRA_MINIMA)
+    .sort((a, b) => b[1].respostas / b[1].enviados - a[1].respostas / a[1].enviados)[0];
+  return { nichos, melhorHora: melhor ? melhor[0] : null };
 }

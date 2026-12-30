@@ -761,6 +761,9 @@ Deno.serve(
       return json({ ok: true, action: "transferido_em_silencio", ia }, 200, req);
     };
 
+    // Regras do Canvas (só campanhas criadas pela máquina de prospecção as têm).
+    const fluxo = sdrCfg.fluxo as { agendar?: boolean; aoInteresse?: string } | undefined;
+
     // Reunião já marcada nesta conversa (para cancelar, remarcar ou não marcar outra).
     const { data: reuniaoAtiva } = conversa.id
       ? await admin
@@ -813,6 +816,14 @@ Deno.serve(
           reason: "Cliente cancelou a reunião",
         };
       }
+    } else if (fluxo?.agendar === false && emConversaDeAgenda && !reuniaoAtiva) {
+      // Fluxo sem o nó Agendar: quem combina o horário é o vendedor.
+      return await transferirEmSilencio("Cliente quer combinar um horário");
+    } else if (fluxo?.aoInteresse === "vendedor" && pedidoDeProposta(inboundText)) {
+      // Ramo "interessado" do Canvas apontando direto para o vendedor.
+      return await transferirEmSilencio(
+        `Demonstrou interesse: "${sanitizeSnippet(inboundText, 100)}"`,
+      );
     } else if (!ehDescricaoDeImagem(inboundText) && exigeAtendimentoHumano(inboundText)) {
       return await transferirEmSilencio(
         `Pergunta de preço/valor: "${sanitizeSnippet(inboundText, 100)}"`,
@@ -918,6 +929,15 @@ Deno.serve(
       !ehDescricaoDeImagem(inboundText) &&
       !pedidoDeProposta(inboundText) &&
       !emConversaDeAgenda
+    ) {
+      return await transferirEmSilencio(sanitizeSnippet(decision.reason, 140));
+    }
+
+    if (
+      !decisaoFixa &&
+      fluxo?.aoInteresse === "vendedor" &&
+      decision.stage !== "lost" &&
+      (decision.handoff_human || decision.stage === "meeting")
     ) {
       return await transferirEmSilencio(sanitizeSnippet(decision.reason, 140));
     }

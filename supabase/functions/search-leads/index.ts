@@ -18,6 +18,7 @@ import { enrichFromWebsite } from "../_shared/enrich.ts";
 import { computeScore } from "../_shared/score.ts";
 import { firstBrWhatsapp } from "../_shared/phone.ts";
 import { extrairBairro } from "../../../src/lib/bairro.ts";
+import { criarPlanoBuscaApify } from "../_shared/apify-search-plan.ts";
 import { geocodeCidade } from "../_shared/geocode.ts";
 import { estadoConsumo, consumir } from "../_shared/limite.ts";
 import { validateOrganizationAccess } from "../_shared/organization-access.ts";
@@ -59,9 +60,18 @@ type Body = {
   usar_area_mapa?: boolean;
   /** Só conta o que a busca traria: não grava lead nem consome o plano. */
   simular?: boolean;
+  /** Só entram empresas com este bairro no endereço. */
+  bairro?: string;
   /** Usado apenas no modo interno. */
   actor_user_id?: string;
 };
+
+const semAcento = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return corsPreflightResponse(req);
@@ -75,10 +85,11 @@ Deno.serve(async (req) => {
   }
 
   // Modo interno (orquestrador da prospecção): segredo do servidor + usuário que ativou a semana.
-  // Só fontes sem custo; a fonte paga continua exigindo o clique de uma pessoa.
+  // Fontes sem custo por padrão; a paga só com a autorização gravada por um administrador interno
+  // e dentro do teto mensal (conferido abaixo).
   const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
   const interno = cronSecret !== "" && req.headers.get("x-cron-secret") === cronSecret;
-  if (interno && body.fonte !== "osm" && body.fonte !== "geoapify") {
+  if (interno && body.fonte !== "osm" && body.fonte !== "geoapify" && body.fonte !== "apify") {
     return json({ error: "Fonte não permitida na busca automática." }, 403, req);
   }
 
@@ -129,6 +140,34 @@ Deno.serve(async (req) => {
   const TETO_MAX_BUSCA = configPlataforma.max_leads_busca ?? 1000;
   const limite = Math.min(Math.max(Number(body.limite) || 50, 1), TETO_MAX_BUSCA);
   const buscarEmails = body.buscarEmails !== false;
+  const bairroPedido = semAcento(body.bairro ?? "");
+  if (interno && body.fonte === "apify") {
+    // Teto duro: o custo máximo desta busca precisa caber no que resta do mês.
+    const { data: cfg } = await admin
+      .from("prospeccao_config")
+      .select("fonte_paga,teto_usd_mes")
+      .eq("org_id", orgId)
+      .maybeSingle();
+    const inicioDoMes = new Date();
+    inicioDoMes.setUTCDate(1);
+    inicioDoMes.setUTCHours(0, 0, 0, 0);
+    const { data: gastos, error: erroGastos } = await admin
+      .from("api_consumption_logs")
+      .select("cost_usd")
+      .eq("org_id", orgId)
+      .eq("metadata->>fonte", "apify")
+      .gte("created_at", inicioDoMes.toISOString());
+    const gasto = (gastos ?? []).reduce((t, g) => t + Number(g.cost_usd ?? 0), 0);
+    const maximo = criarPlanoBuscaApify(nicho, limite).maxTotalChargeUsd;
+    if (
+      body.simular === true ||
+      erroGastos ||
+      !cfg?.fonte_paga ||
+      gasto + maximo > Number(cfg.teto_usd_mes)
+    ) {
+      return json({ error: "Fonte paga não autorizada ou teto do mês atingido." }, 403, req);
+    }
+  }
   const filtrosCaptura = normalizeCaptureFilters(body.filtros_captura);
   const fonte: Fonte = body.fonte && body.fonte in PROVIDERS ? body.fonte : "osm";
   const provider = PROVIDERS[fonte];
@@ -264,6 +303,9 @@ Deno.serve(async (req) => {
             : await provider({ ...providerParams, seen: new Set(seen.placeIds) });
         const candidates = collected.filter((place) => {
           const businessKey = leadBusinessIdentity(place.name, place.address);
+          if (bairroPedido && !semAcento(extrairBairro(place.address) ?? "").includes(bairroPedido)) {
+            return false;
+          }
           if (
             seen.placeIds.has(place.source_id) ||
             (businessKey !== null && seen.businessKeys.has(businessKey))

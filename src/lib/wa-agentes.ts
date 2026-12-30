@@ -248,6 +248,8 @@ export type TreinamentoCampos = {
   objecoes: string;
   quandoTransferir: string;
   regraAgenda: string;
+  /** Roteiro salvo em Meus roteiros que o agente deve seguir (cópia do texto). */
+  roteiro: string;
 };
 
 export const TRANSFERIR_PADRAO =
@@ -270,6 +272,7 @@ export function treinamentoPadrao(
     objecoes: agente.objecoes,
     quandoTransferir: TRANSFERIR_PADRAO,
     regraAgenda: AGENDA_PADRAO,
+    roteiro: "",
   };
 }
 
@@ -299,6 +302,9 @@ export function promptDoTreinamento(agente: WaAgente, c: TreinamentoCampos): str
       ? `Serviços e preços cadastrados (única fonte de valores):\n${cadastro}`
       : "Não há preços cadastrados: não cite valor nenhum.",
     "Preço: só use valores que estejam no cadastro acima. Nunca invente preço, prazo, desconto ou resultado.",
+    c.roteiro.trim()
+      ? `Roteiro da empresa (siga a ordem, o vocabulário e os argumentos; adapte ao que a pessoa disser, sem mandar tudo de uma vez nem repetir o que já foi dito):\n${c.roteiro.trim()}`
+      : null,
     linhaSe("Quando passar para uma pessoa", c.quandoTransferir || TRANSFERIR_PADRAO),
     linhaSe("Agenda", c.regraAgenda || AGENDA_PADRAO),
     `Nunca: ${agente.nunca}`,
@@ -332,6 +338,7 @@ export function camposDoBanco(agente: WaAgente, bruto: unknown): TreinamentoCamp
     objecoes: txt("objecoes", base.objecoes),
     quandoTransferir: txt("quandoTransferir", base.quandoTransferir),
     regraAgenda: txt("regraAgenda", base.regraAgenda),
+    roteiro: txt("roteiro", base.roteiro),
   };
 }
 

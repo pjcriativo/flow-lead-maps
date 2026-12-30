@@ -3,6 +3,8 @@ export const DASHBOARD_SECTION_IDS = [
   "semana",
   "canvas",
   "servicos",
+  "estados",
+  "desempenho",
   "buscar",
   "instagram",
   "listas",

@@ -1,5 +1,5 @@
 // Aba Automação do WhatsApp: a entrada é por fluxo, não por cartões soltos. Prospecção ativa roda
-// no Canvas; o receptivo é um fluxo à parte, ainda sem execução própria.
+// no Canvas; o receptivo é um fluxo à parte.
 import { useState, type ReactNode } from "react";
 import { BOTAO, BOTAO_NEUTRO, PAINEL, irPara } from "./base";
 
@@ -30,16 +30,14 @@ export function FluxosWhatsApp({
           </div>
         </section>
         <section className={PAINEL}>
-          <div className="flex items-start justify-between gap-2">
-            <h2 className="text-sm font-bold text-white">Atendimento receptivo</h2>
-            <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] text-home-muted">
-              Em breve
-            </span>
-          </div>
+          <h2 className="text-sm font-bold text-white">Atendimento receptivo</h2>
           <p className="mt-1 text-xs text-home-muted">
-            Boas-vindas, dúvidas, qualificação e agendamento para quem chama primeiro. O fluxo
-            receptivo ainda não responde sozinho; você já pode treinar os agentes.
+            Boas-vindas, dúvidas, qualificação e agendamento para quem chama primeiro. Nasce
+            desligado; ligue no Canvas, na aba Atendimento receptivo.
           </p>
+          <button type="button" className={`${BOTAO} mt-3 mr-2`} onClick={() => irPara("canvas")}>
+            Abrir o Canvas
+          </button>
           <button type="button" className={`${BOTAO_NEUTRO} mt-3`} onClick={onAgentes}>
             Treinar agentes
           </button>
