@@ -472,11 +472,16 @@ export function preencherMensagem(modelo: string, c: ContextoMensagem): string {
     .replaceAll("{minha_empresa}", c.minhaEmpresa.trim() || "nossa empresa");
 }
 
+// O texto do usuário já oferece a saída: não soma um segundo parágrafo de descadastro.
+const JA_TEM_SAIDA =
+  /(responda|digite|envie|mande|escreva)\s+["“']?(sair|parar|pare|stop)\b|n[ãa]o (quiser|quer|deseja) (mais )?receber|n[ãa]o te escrevo mais|que eu paro|eu encerro/i;
+
 /** Mensagem final de uma empresa: abertura e saída variam; a mesma empresa recebe sempre igual. */
 export function mensagemPara(modelo: string, c: ContextoMensagem): string {
   const s = semente(c.empresa);
   let corpo = preencherMensagem(modelo, c);
   corpo = corpo.replace(/^(olá|ola|oi)\b/i, ABERTURAS[s % ABERTURAS.length]);
+  if (JA_TEM_SAIDA.test(corpo)) return corpo.trim();
   return `${corpo.trim()}\n\n${SAIDAS[(s >>> 8) % SAIDAS.length]}`;
 }
 
@@ -907,6 +912,8 @@ export type LinhaRelatorio = {
   cidade: string;
   vendedor: string;
   data: string;
+  /** Trazido pela busca (ou que chamou primeiro) naquela data; contato cadastrado à mão não conta. */
+  captado: boolean;
   abordado: boolean;
   respondeu: boolean;
   qualificado: boolean;
@@ -941,7 +948,7 @@ export function agrupar(linhas: LinhaRelatorio[], por: Dimensao): Grupo[] {
       reunioes: 0,
       descadastros: 0,
     };
-    g.captados++;
+    g.captados += Number(l.captado);
     g.abordados += Number(l.abordado);
     g.responderam += Number(l.abordado && l.respondeu);
     g.qualificados += Number(l.qualificado);

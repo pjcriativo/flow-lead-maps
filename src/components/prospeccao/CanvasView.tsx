@@ -688,7 +688,14 @@ function ResultadoSimulacao({ r }: { r: Simulacao }) {
               Alerta para: {d.vendedor ?? "rodízio de vendedores"}
               {d.vendedor && !d.vendedorTemAlerta ? " (sem WhatsApp de alerta cadastrado)" : ""}
             </p>
-            <p className="mt-2 whitespace-pre-line rounded-lg border border-white/5 bg-[#101520] p-2 text-[11px] text-white/90">
+            <p className="mt-2 text-[11px] font-semibold text-home-muted">
+              {r.modoTeste.length && d.comContato
+                ? "Texto exato que será enviado ao contato de teste:"
+                : r.modoTeste.length
+                  ? "Modelo do texto (nada será enviado):"
+                  : "Exemplo do texto (nome da empresa e saudação mudam por contato):"}
+            </p>
+            <p className="mt-1 whitespace-pre-line rounded-lg border border-white/5 bg-[#101520] p-2 text-[11px] text-white/90">
               {d.mensagem}
             </p>
           </article>

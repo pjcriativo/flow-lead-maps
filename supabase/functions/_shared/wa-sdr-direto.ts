@@ -7,7 +7,9 @@ export const REGRAS_SDR_DIRETO = `Regras que valem acima do roteiro:
 - Se ela disser que está sem tempo ou sem equipe, reconheça e ofereça o caminho mais curto.
 - Nunca repita uma confirmação que já foi feita.
 - Pare de qualificar quando houver a necessidade, um pedido claro e quem decide.
-- Não invente preço, prazo ou escopo que não esteja escrito aqui: diga que depende do escopo e que um especialista confirma.
+- Nunca cite preço nem valor, mesmo que esteja cadastrado: quem informa preço é o vendedor.
+- Não invente prazo, recurso ou escopo que não esteja escrito aqui.
+- Dúvida simples sobre o serviço: responda você mesmo com o que o treinamento e o serviço cadastrado dizem, sem citar especialista nem oferecer encaminhamento. Um site abre no navegador do celular, pode afirmar. Se o detalhe (um aviso, um recurso) não estiver escrito, não afirme nem negue: diga que o formato é combinado na conversa de apresentação.
 - Nunca invente nem envie link de reunião (Meet, Zoom ou outro): o vendedor abre a sala e manda o convite pela conversa.`;
 
 type Fala = { role: "user" | "assistant"; content: string };
@@ -83,7 +85,10 @@ export function ehDescricaoDeImagem(texto: string): boolean {
 /** Continuação natural da conversa ("faz sentido sim, qual o próximo passo?", "e agora?", "ok,
  *  pode ser"): a IA responde com o contexto que já tem; não é caso para transferir ao vendedor. */
 export function continuacaoDeConversa(texto: string): boolean {
-  const limpo = semAcento(texto).replace(/[^a-z0-9? ]+/g, " ").replace(/\s+/g, " ").trim();
+  const limpo = semAcento(texto)
+    .replace(/[^a-z0-9? ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!limpo || perguntaDePreco(limpo)) return false;
   return (
     /\b(proximo passo|proximos passos|como (funciona|seria|fazemos|faco|comecamos|prosseguimos)|e agora|o que (precisa|preciso|falta|vem agora)|faz sentido|pode ser|vamos (la|nessa|seguir|em frente)|quero seguir|tenho interesse)\b/.test(
@@ -98,9 +103,63 @@ export function continuacaoDeConversa(texto: string): boolean {
  *  treinamento; não transfere em silêncio e nunca deixa o cliente sem retorno. Preço fica de
  *  fora: esse caminho é o da transferência por regra. */
 export function perguntaComumDeServico(texto: string): boolean {
-  const limpo = semAcento(texto).replace(/[^a-z0-9? ]+/g, " ").replace(/\s+/g, " ").trim();
+  const limpo = semAcento(texto)
+    .replace(/[^a-z0-9? ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!limpo || perguntaDePreco(limpo)) return false;
   return /\b(voces|vcs|a empresa|o servico)\b.*\b(fazem|faz|trabalham|trabalha|atendem|atende|oferecem|oferece|tem|tambem)\b|\b(quais|que) (servicos|tipos|opcoes|areas)\b|\b(o que|oque) (esta |ta |vem |inclui|incluso|inclusa|voces fazem|e o servico)\b|\bquanto tempo\b|\bprazo\b|\bcomo (funciona|e feito|e o processo|trabalham)\b|\bem quanto tempo\b|\bdemora\b|\bonde (fica|voces ficam|atendem)\b/.test(
     limpo,
   );
+}
+
+const TEM_VALOR = /R\$\s*\d|\b\d[\d.,]*\s*(mil )?reais\b/i;
+const ENCAMINHA =
+  /especialista|encaminh\w+|pessoa d[ao] (nossa )?(equipe|time)|algu[eé]m d[ao] (nossa )?(equipe|time)|confirmar com (a equipe|o time)|precisa(m)? ser confirmad/i;
+
+function duvidaDeServico(texto: string): boolean {
+  if (perguntaDePreco(texto)) return false;
+  return (
+    perguntaComumDeServico(texto) ||
+    /\?|queria saber|gostaria de saber|\bduvida\b|voces (fazem|tem)\b/.test(semAcento(texto))
+  );
+}
+
+/** Confere a resposta do modelo antes de sair: valor nunca vai ao cliente pela IA, e dúvida
+ *  simples não é empurrada para especialista. Só mexe quando há o que tirar. */
+export function revisarResposta(
+  recebido: string,
+  resposta: string,
+  contexto: { entrega?: string; emAgenda?: boolean } = {},
+): { reply: string; transferir?: string } {
+  const proposta = pedidoDeProposta(recebido);
+  const temValor = TEM_VALOR.test(resposta);
+  if (
+    temValor &&
+    !proposta &&
+    /\b(preco|valor|custa|custo|mensalidade|quanto (e|fica|sai))\b/.test(semAcento(recebido))
+  ) {
+    return { reply: resposta, transferir: "Pergunta de preço/valor" };
+  }
+  const tiraEncaminhamento = !proposta && !contexto.emAgenda && duvidaDeServico(recebido);
+  // o espaço obrigatório depois da pontuação preserva "R$ 1.500"
+  const trechos = resposta.split(/(?<=[.!?;])\s+/);
+  const ficam = trechos.filter(
+    (t) => !TEM_VALOR.test(t) && !(tiraEncaminhamento && ENCAMINHA.test(t)),
+  );
+  if (ficam.length === trechos.length) return { reply: resposta };
+  const texto = ficam
+    .join(" ")
+    .replace(/;(\s|$)/g, ".$1")
+    .trim();
+  if (texto) return { reply: texto.charAt(0).toUpperCase() + texto.slice(1) };
+  const entrega = contexto.entrega?.trim().replace(/\.+$/, "");
+  return entrega && !temValor
+    ? { reply: `Sobre o serviço: ${entrega}.` }
+    : { reply: resposta, transferir: "Pergunta que a IA não pode responder sozinha" };
+}
+
+/** O alerta ao vendedor não leva o telefone do lead, nem quando ele vem dentro do nome ou da fala. */
+export function mascararTelefones(texto: string): string {
+  return texto.replace(/\+?\d(?:[\s().-]*\d){7,}/g, "[telefone oculto]");
 }

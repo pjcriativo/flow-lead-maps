@@ -38,9 +38,11 @@ import {
   ehDescricaoDeImagem,
   exigeAtendimentoHumano,
   marcaDaCampanha,
+  mascararTelefones,
   perguntaComumDeServico,
   pedidoDeProposta,
   perguntasFeitas,
+  revisarResposta,
   semPerguntas,
 } from "../_shared/wa-sdr-direto.ts";
 import { juntarTreinamentoEServico } from "../_shared/wa-prompt.ts";
@@ -446,6 +448,8 @@ Deno.serve(
       motivo?: string,
     ) => {
       let situacao = "nenhum vendedor com WhatsApp de alerta configurado";
+      // Cópia do que foi enviado: o vendedor confere no painel, sem depender do celular.
+      let copia = "";
       try {
         const sellerPhone = (await resolverVendedor())?.phone ?? "";
         if (sellerPhone.length >= 10) {
@@ -488,10 +492,12 @@ Deno.serve(
                               : "🔔 *Lead respondeu*";
             const alertText = [
               `*[Alerta do vendedor]* ${titulo}`,
-              `• *Empresa:* ${lead?.business_name ?? conversa.contact_name ?? "Contato"}`,
-              campanha?.nome ? `• *Campanha:* ${campanha.nome}` : null,
-              inboundText ? `• *Resposta:* "${sanitizeSnippet(inboundText, 160)}"` : null,
-              motivo ? `• *Resumo:* ${sanitizeSnippet(motivo, 160)}` : null,
+              `• *Empresa:* ${mascararTelefones(lead?.business_name ?? conversa.contact_name ?? "Contato")}`,
+              campanha?.nome ? `• *Campanha:* ${mascararTelefones(campanha.nome)}` : null,
+              inboundText
+                ? `• *Resposta:* "${mascararTelefones(sanitizeSnippet(inboundText, 160))}"`
+                : null,
+              motivo ? `• *Resumo:* ${mascararTelefones(sanitizeSnippet(motivo, 160))}` : null,
               lead?.id
                 ? `• *Pipeline:* ${naoQualificado ? "Não qualificado" : resultado === "aceitou" || resultado === "agendou" ? "Negociação" : "Qualificação"}`
                 : null,
@@ -503,6 +509,20 @@ Deno.serve(
             situacao = envio.ok
               ? `enviado ao final ${sellerPhone.slice(-4)}`
               : "o provedor recusou o envio";
+            if (envio.ok) {
+              const { data: remetente } = await admin
+                .from("wa_instancias")
+                .select("numero")
+                .eq("id", senderChipId)
+                .eq("org_id", orgId)
+                .maybeSingle();
+              if (String(remetente?.numero ?? "").replace(/\D/g, "") === sellerPhone) {
+                situacao +=
+                  ' (é o mesmo número que envia: aparece na conversa "Você" do WhatsApp, sem notificação)';
+              }
+              const codigo = extractProviderMessageId(envio.data);
+              copia = `\n\nTexto enviado${codigo ? ` (código do WhatsApp ${codigo})` : ""}:\n${alertText}`;
+            }
             if (envio.ok) break;
           }
         }
@@ -514,7 +534,10 @@ Deno.serve(
         org_id: orgId,
         conversa_id: conversa.id,
         author_id: null,
-        body: `[Alerta ao vendedor] ${resultado}: ${situacao} ${marcaDaCampanha(conversa.campanha_id)}`,
+        body: `[Alerta ao vendedor] ${resultado}: ${situacao} ${marcaDaCampanha(conversa.campanha_id)}${copia}`.slice(
+          0,
+          4000,
+        ),
       });
     };
 
@@ -944,6 +967,17 @@ Deno.serve(
       (decision.handoff_human || decision.stage === "meeting")
     ) {
       return await transferirEmSilencio(sanitizeSnippet(decision.reason, 140));
+    }
+
+    if (!decisaoFixa) {
+      const revisada = revisarResposta(inboundText, decision.reply, {
+        entrega: /^Entrega: (.+)$/m.exec(
+          String(conversa.ai_prompt || campanha?.ai_prompt || ""),
+        )?.[1],
+        emAgenda: emConversaDeAgenda,
+      });
+      if (revisada.transferir) return await transferirEmSilencio(revisada.transferir);
+      decision.reply = revisada.reply;
     }
 
     if (!decisaoFixa && perguntasFeitas(history) >= MAX_PERGUNTAS) {

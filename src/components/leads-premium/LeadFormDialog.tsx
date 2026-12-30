@@ -100,7 +100,7 @@ export function LeadFormDialog({
             notes: lead.record.notes ?? "",
             listId: lead.listId ?? "",
             status: lead.statusValue,
-            whatsappOptIn: Boolean(lead.record.whatsapp_opt_in),
+            whatsappOptIn: Boolean(lead.record.whatsapp_opt_in) && !lead.record.whatsapp_opt_out,
             reativarDescadastro: false,
           }
         : EMPTY_VALUES,
@@ -282,9 +282,19 @@ export function LeadFormDialog({
               className={`${inputClass} min-h-24 resize-y py-2`}
             />
           </label>
+          {lead?.record.whatsapp_opt_out ? (
+            <p
+              role="status"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs font-semibold text-red-300"
+            >
+              Descadastrado: o consentimento foi revogado e este contato não recebe mensagens, mesmo
+              estando em uma lista.
+            </p>
+          ) : null}
           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-home-border bg-home-surface/60 px-3 py-2.5 text-xs text-white">
             <input
               type="checkbox"
+              disabled={Boolean(lead?.record.whatsapp_opt_out) && !values.reativarDescadastro}
               checked={values.whatsappOptIn}
               onChange={(event) => update("whatsappOptIn", event.target.checked)}
               className="size-4 rounded border-home-border bg-home-surface text-home-orange"
@@ -296,7 +306,10 @@ export function LeadFormDialog({
               <input
                 type="checkbox"
                 checked={values.reativarDescadastro}
-                onChange={(event) => update("reativarDescadastro", event.target.checked)}
+                onChange={(event) => {
+                  update("reativarDescadastro", event.target.checked);
+                  update("whatsappOptIn", event.target.checked);
+                }}
                 className="mt-0.5 size-4 rounded border-home-border bg-home-surface text-home-orange"
               />
               <span>

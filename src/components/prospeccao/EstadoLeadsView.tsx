@@ -15,12 +15,15 @@ const quando = (iso: string) =>
 
 export function EstadoLeadsView() {
   const [leads, setLeads] = useState<LeadDaProspeccao[] | null>(null);
+  const [captadosHoje, setCaptadosHoje] = useState(0);
   const [filtro, setFiltro] = useState<EstadoLead | "todos">("todos");
   const [aberto, setAberto] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     try {
-      setLeads((await listarLeadsDaProspeccao()).leads);
+      const resposta = await listarLeadsDaProspeccao();
+      setLeads(resposta.leads);
+      setCaptadosHoje(resposta.captadosHoje ?? 0);
     } catch (e) {
       setLeads([]);
       toast.error(mensagemDe(e));
@@ -42,6 +45,10 @@ export function EstadoLeadsView() {
         <Loader2 className="h-5 w-5 animate-spin text-home-orange" />
       ) : (
         <>
+          <p className="text-xs text-home-muted">
+            Captados hoje: <strong className="text-white">{captadosHoje}</strong> · na prospecção
+            (todos os dias): <strong className="text-white">{leads.length}</strong>
+          </p>
           <div className="flex flex-wrap gap-2">
             {(["todos", ...Object.keys(ESTADOS_LEAD)] as (EstadoLead | "todos")[])
               .filter((e) => e === "todos" || contagem(e) > 0)
@@ -90,7 +97,9 @@ export function EstadoLeadsView() {
                         </td>
                         <td className="py-2 pr-3">{l.origem}</td>
                         <td className="py-2 pr-3">
-                          {l.autorizacao ? (
+                          {l.estado === "descadastrado" ? (
+                            <span className="text-home-orange">Revogada (descadastrado)</span>
+                          ) : l.autorizacao ? (
                             <span title={l.autorizacao.finalidade ?? undefined}>
                               {l.autorizacao.origem}
                             </span>

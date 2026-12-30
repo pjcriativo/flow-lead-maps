@@ -63,6 +63,7 @@ describe("números coerentes", () => {
       cidade: "c",
       vendedor: "d",
       data: "2026-12-30",
+      captado: true,
       abordado,
       respondeu: true,
       qualificado: false,

@@ -266,6 +266,7 @@ test("sugestão só aparece com amostra suficiente", () => {
     cidade: "c",
     vendedor: "v",
     data: "2027-01-04",
+    captado: true,
     abordado: true,
     respondeu,
     qualificado: false,

@@ -323,7 +323,8 @@ export type Relatorio = {
     melhorHora: number | null;
   };
 };
-export const listarLeadsDaProspeccao = () => chamar<{ leads: LeadDaProspeccao[] }>("leads");
+export const listarLeadsDaProspeccao = () =>
+  chamar<{ leads: LeadDaProspeccao[]; captadosHoje: number }>("leads");
 export const carregarRelatorio = (dias: number) => chamar<Relatorio>("relatorio", { dias });
 
 /** Registro individual, o mesmo da ficha do lead: origem e finalidade informadas por uma pessoa. */

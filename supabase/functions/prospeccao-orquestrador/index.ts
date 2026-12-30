@@ -243,6 +243,10 @@ async function chamarBusca(
   simular: boolean,
   aoReceber: (evento: Record<string, unknown>) => Promise<void>,
 ): Promise<void> {
+  // Modo de teste nunca capta: trava aqui, por onde toda busca passa.
+  if (!simular && c.config.somente_numeros?.length) {
+    throw new Error("Modo de teste: nenhuma busca é feita.");
+  }
   const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
   let ultimoErro = "";
   // Gratuitas por padrão. A paga entra só se ligada pelo administrador interno (nunca na
@@ -318,6 +322,32 @@ async function contatosDoTeste(admin: Db, c: Contexto): Promise<Linha[]> {
   return achados;
 }
 
+/** Texto exato do primeiro envio: a simulação e o disparo usam esta mesma função. */
+function textoDoEnvio(c: Contexto, servico: Servico, empresa: string, cidade: string): string {
+  return mensagemPara(c.regras.mensagem, {
+    empresa,
+    cidade,
+    servico: servico.nome,
+    agente: String(c.agente?.campos?.nomeAgente ?? ""),
+    minhaEmpresa: c.empresa,
+  });
+}
+
+function ehContatoDeTeste(c: Contexto, lead: Linha): boolean {
+  const finais = (c.config.somente_numeros ?? []).map((n) => n.replace(/\D/g, "").slice(-8));
+  return [lead.whatsapp, lead.phone].some((n) => {
+    const fim = String(n ?? "")
+      .replace(/\D/g, "")
+      .slice(-8);
+    return fim.length === 8 && finais.includes(fim);
+  });
+}
+
+/** Captado = entrou na base naquele dia e não é contato de teste (cadastrado à mão). */
+function foiCaptado(c: Contexto, lead: Linha, data: string): boolean {
+  return !ehContatoDeTeste(c, lead) && dataBrasilia(new Date(lead.created_at)) === data;
+}
+
 // ---------------------------------------------------------------------------
 // Simulação: não envia e não grava lead. Só a busca gratuita em modo de contagem.
 // ---------------------------------------------------------------------------
@@ -386,13 +416,7 @@ async function simular(admin: Db, c: Contexto, actor: string) {
       comContato,
       erro: (contagem!.erro as string) ?? null,
       janela: `${dia.janelaInicio} às ${dia.janelaFim}`,
-      mensagem: mensagemPara(c.regras.mensagem, {
-        empresa: "Empresa Exemplo",
-        cidade: dia.cidade,
-        servico: servico.nome,
-        agente: String(c.agente?.campos?.nomeAgente ?? ""),
-        minhaEmpresa: c.empresa,
-      }),
+      mensagem: textoDoEnvio(c, servico, "Empresa Exemplo", dia.cidade),
       abordagensNoDia: plano.envios.length,
       ficaParaDepois: plano.sobra,
       porChip: plano.porChip,
@@ -423,13 +447,12 @@ async function simular(admin: Db, c: Contexto, actor: string) {
       comContato: autorizados.length,
       erro: null,
       janela: `${dia.janelaInicio} às ${dia.janelaFim}`,
-      mensagem: mensagemPara(c.regras.mensagem, {
-        empresa: String(autorizados[0]?.business_name ?? "Contato de teste"),
-        cidade: dia.cidade,
-        servico: servico.nome,
-        agente: String(c.agente?.campos?.nomeAgente ?? ""),
-        minhaEmpresa: c.empresa,
-      }),
+      mensagem: textoDoEnvio(
+        c,
+        servico,
+        String(autorizados[0]?.business_name ?? "Contato de teste"),
+        dia.cidade,
+      ),
       abordagensNoDia: autorizados.length,
       ficaParaDepois: 0,
       porChip: {},
@@ -555,8 +578,8 @@ async function buscarELista(admin: Db, c: Contexto, dia: DiaPlano, exec: Execuca
     .select("id", { count: "exact", head: true })
     .eq("org_id", c.orgId)
     .eq("list_id", listId);
-  let captados = jaNaLista ?? 0;
-  const faltam = dia.quantidade - captados;
+  let naLista = jaNaLista ?? 0;
+  const faltam = dia.quantidade - naLista;
   if (faltam > 0 && !c.config.somente_numeros?.length) {
     await chamarBusca(c, actor, dia, faltam, false, async (evento) => {
       if (evento.type !== "lead") return;
@@ -567,7 +590,7 @@ async function buscarELista(admin: Db, c: Contexto, dia: DiaPlano, exec: Execuca
         .eq("id", lead.id)
         .eq("org_id", c.orgId);
       falha(error, "lead na lista");
-      captados++;
+      naLista++;
     });
   }
   // Modo de teste: os contatos informados entram na lista do dia.
@@ -578,19 +601,35 @@ async function buscarELista(admin: Db, c: Contexto, dia: DiaPlano, exec: Execuca
       .from("leads")
       .update({ list_id: listId })
       .eq("org_id", c.orgId)
+      // quem se descadastrou não volta para a lista de prospecção
+      .not("whatsapp_opt_out", "is", true)
       .or(`whatsapp.like.%${fim},phone.like.%${fim}`);
   }
-  await admin.from("lead_lists").update({ total_leads: captados }).eq("id", listId);
+  const { data: linhas, error: erroLista } = await admin
+    .from("leads")
+    .select("id,whatsapp,phone,created_at")
+    .eq("org_id", c.orgId)
+    .eq("list_id", listId)
+    .limit(1000);
+  falha(erroLista, "lista do dia");
+  const captados = ((linhas ?? []) as Linha[]).filter((l) => foiCaptado(c, l, exec.data)).length;
+  await admin
+    .from("lead_lists")
+    .update({ total_leads: (linhas ?? []).length })
+    .eq("id", listId);
   exec.contagens = { ...exec.contagens, captados };
-  await atualizarExecucao(admin, exec.id, {
-    status: captados || c.config.somente_numeros?.length ? "lista_criada" : "sem_resultado",
-    contagens: exec.contagens,
-    erro: null,
-  });
-  exec.status = captados || c.config.somente_numeros?.length ? "lista_criada" : "sem_resultado";
-  await registrar(admin, c.orgId, "buscar", `${captados} contatos captados`, {
-    execucao_id: exec.id,
-  });
+  const status = naLista || c.config.somente_numeros?.length ? "lista_criada" : "sem_resultado";
+  await atualizarExecucao(admin, exec.id, { status, contagens: exec.contagens, erro: null });
+  exec.status = status;
+  await registrar(
+    admin,
+    c.orgId,
+    "buscar",
+    c.config.somente_numeros?.length
+      ? "modo de teste: nenhuma busca foi feita"
+      : `${captados} contatos captados`,
+    { execucao_id: exec.id },
+  );
 }
 
 function promptDaCampanha(c: Contexto, servico: Servico): string {
@@ -646,7 +685,12 @@ function planejarComSobra(
 
 /** Nó Abordar: a campanha do dia é uma campanha comum, preparada e liberada pelas mesmas funções. */
 async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, actor: string) {
-  const servico = c.servicos.get(exec.servico_id) ?? c.servicos.get(dia.servicoId!)!;
+  // Modo de teste: vale a semana como está agora (a mesma que a simulação mostrou), não a
+  // fotografia guardada na primeira rodada do dia.
+  const teste = Boolean(c.config.somente_numeros?.length);
+  const servico =
+    c.servicos.get(teste ? dia.servicoId! : exec.servico_id) ?? c.servicos.get(dia.servicoId!)!;
+  const cidade = teste ? dia.cidade : exec.cidade;
   const { data: leads, error } = await admin
     .from("leads")
     .select(
@@ -746,8 +790,6 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
   }
 
   // Modo de teste: só há contatos de teste na fila; sai na hora, sem o ritmo de produção.
-  const teste = Boolean(c.config.somente_numeros?.length);
-
   const { error: erroAjuste } = await admin
     .from("campanhas")
     .update({
@@ -759,7 +801,7 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
       ai_target_stage: "enriched",
       agente_conta_id: c.config.agente_conta_id,
       sdr_config: {
-        notify_seller_id: exec.vendedor_id ?? dia.vendedorId,
+        notify_seller_id: teste ? dia.vendedorId : (exec.vendedor_id ?? dia.vendedorId),
         sdr_name: c.agente?.campos?.nomeAgente ?? "",
         company_offer: servico.nome,
         fluxo: { agendar: c.regras.agendarAtivo, aoInteresse: c.regras.aoInteresse },
@@ -811,13 +853,7 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
         next_attempt_at: quando,
         scheduled_at: quando,
         ...(envio ? { instancia_id: envio.chipId } : {}),
-        mensagem: mensagemPara(c.regras.mensagem, {
-          empresa: lead.business_name ?? "",
-          cidade: exec.cidade,
-          servico: servico.nome,
-          agente: String(c.agente?.campos?.nomeAgente ?? ""),
-          minhaEmpresa: c.empresa,
-        }),
+        mensagem: textoDoEnvio(c, servico, lead.business_name ?? "", cidade),
       })
       .eq("id", porLead.get(lead.id))
       .eq("org_id", c.orgId);
@@ -1371,6 +1407,7 @@ async function sincronizarEstados(admin: Db, c: Contexto) {
         cidade: exec?.cidade ?? l.city ?? "",
         vendedor: exec?.vendedor_id ? (nomeDe.get(exec.vendedor_id) ?? "") : "Rodízio",
         data: exec?.data ?? dataBrasilia(new Date(l.created_at)),
+        captado: foiCaptado(c, l, exec?.data ?? dataBrasilia(new Date(l.created_at))),
         abordado: enviado,
         respondeu: respondeuDepois(
           msgs.filter((m) => m.direcao === "in").map((m) => m.criado_em),
@@ -1567,7 +1604,8 @@ async function painel(admin: Db, orgId: string) {
     },
     execucao: exec,
     numeros: {
-      captados: exec?.contagens?.captados ?? 0,
+      // mesma fonte de Estado dos leads e Desempenho
+      captados: linhasHoje.filter((l) => l.captado).length,
       aguardandoAutorizacao: exec?.contagens?.aguardando_autorizacao ?? 0,
       naFila: (envios ?? []).filter((e: { status: string }) =>
         ["queued", "scheduled", "processing"].includes(e.status),
@@ -1654,7 +1692,13 @@ Deno.serve(async (req) => {
       const c = await carregarContexto(admin, auth.orgId);
       const contexto = c ?? contextoVazio(auth.orgId);
       const linhas = await sincronizarEstados(admin, contexto);
-      if (acao === "leads") return json({ leads: linhas.map((l) => l.lead) }, 200, req);
+      if (acao === "leads") {
+        const hoje = dataBrasilia(new Date());
+        const captadosHoje = linhas.filter(
+          (l) => l.relatorio.data === hoje && l.relatorio.captado,
+        ).length;
+        return json({ leads: linhas.map((l) => l.lead), captadosHoje }, 200, req);
+      }
       const dias = [1, 7, 30].includes(Number(body.dias)) ? Number(body.dias) : 7;
       const desde = dataBrasilia(new Date(Date.now() - (dias - 1) * 86400_000));
       const rel = linhas.map((l) => l.relatorio).filter((l) => l.data >= desde);

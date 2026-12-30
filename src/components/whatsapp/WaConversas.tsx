@@ -2512,7 +2512,9 @@ export function WaConversas() {
                       key={n.id}
                       className="rounded-xl border border-[#1b2334] bg-[#121724] p-3 space-y-1.5 shadow-sm"
                     >
-                      <p className="text-xs text-slate-200 leading-relaxed">{n.texto}</p>
+                      <p className="whitespace-pre-line break-words text-xs text-slate-200 leading-relaxed">
+                        {n.texto}
+                      </p>
                       <div className="text-[10px] text-home-muted">
                         {n.autor} • {n.horario}
                       </div>
