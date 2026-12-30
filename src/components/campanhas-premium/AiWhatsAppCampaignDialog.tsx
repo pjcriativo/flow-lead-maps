@@ -1,4 +1,5 @@
-import { AGENTES_WA, campanhaDoAgente, type WaAgente } from "@/lib/wa-agentes";
+import { AGENTES_WA, campanhaDoTreinamento, type WaAgente } from "@/lib/wa-agentes";
+import { garantirAgenteDaConta, type AgenteDaConta } from "@/services/agentes-conta";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Bot, Loader2, MapPin, MessageSquare, SlidersHorizontal, Sparkles, X } from "lucide-react";
@@ -66,20 +67,30 @@ export function AiWhatsAppCampaignDialog({
   const [submitting, setSubmitting] = useState(false);
   // "Quem responde por você": agente que abre a conversa nesta campanha.
   const [escolhido, setEscolhido] = useState<WaAgente | null>(null);
+  const [contaEscolhida, setContaEscolhida] = useState<AgenteDaConta | null>(null);
   const [dadosAgente, setDadosAgente] = useState({ minhaEmpresa: "", oferta: "" });
   const agenteAtual = escolhido ?? agente;
 
-  const aplicarAgente = (novo: WaAgente, dados: typeof dadosAgente) => {
-    setEscolhido(novo);
-    setDadosAgente(dados);
-    setSdrModalState((estado) => {
-      const pronto = campanhaDoAgente(
-        novo,
-        { nomeAgente: estado.sdrConfig.sdr_name.replace(/\s*\(SDR\)/i, ""), ...dados },
-        estado.sdrConfig,
-      );
-      return { ...estado, initialMessage: pronto.initialMessage, sdrConfig: pronto.sdrConfig };
-    });
+  // Escolher o agente usa a CÓPIA treinada da conta (criada com o padrão se ainda não existir).
+  const aplicarAgente = async (novo: WaAgente, dados: typeof dadosAgente) => {
+    try {
+      const conta =
+        contaEscolhida?.baseId === novo.id
+          ? contaEscolhida
+          : await garantirAgenteDaConta(novo, {
+              nomeAgente: sdrModalState.sdrConfig.sdr_name.replace(/\s*\(SDR\)/i, ""),
+              ...dados,
+            });
+      setEscolhido(novo);
+      setContaEscolhida(conta);
+      setDadosAgente({ minhaEmpresa: conta.campos.minhaEmpresa, oferta: conta.campos.oferta });
+      setSdrModalState((estado) => {
+        const pronto = campanhaDoTreinamento(novo, conta.campos, conta.prompt, estado.sdrConfig);
+        return { ...estado, initialMessage: pronto.initialMessage, sdrConfig: pronto.sdrConfig };
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível carregar o agente.");
+    }
   };
   const [progressLabel, setProgressLabel] = useState("");
 
@@ -205,13 +216,8 @@ export function AiWhatsAppCampaignDialog({
         listId: selectedListId,
         campaignName: campaignName.trim() || `IA · ${chosen?.name ?? "Campanha WhatsApp"}`,
         initialMessage: sdrModalState.initialMessage.trim(),
-        aiPrompt: escolhido
-          ? campanhaDoAgente(
-              escolhido,
-              { nomeAgente: sdrModalState.sdrConfig.sdr_name, ...dadosAgente },
-              sdrModalState.sdrConfig,
-            ).aiPrompt
-          : (agente?.aiPrompt ?? DEFAULT_AI_SDR_PROMPT),
+        aiPrompt: contaEscolhida?.prompt ?? agente?.aiPrompt ?? DEFAULT_AI_SDR_PROMPT,
+        agenteContaId: contaEscolhida?.id ?? agente?.agenteContaId,
         dispatchIntervalSeconds: sdrModalState.dispatchIntervalSeconds,
         dailyLimitPerChip: sdrModalState.dailyLimitPerChip,
         allowedInstanceIds: sdrModalState.allowedInstanceIds,
@@ -377,7 +383,7 @@ export function AiWhatsAppCampaignDialog({
                     key={a.id}
                     type="button"
                     aria-pressed={escolhido?.id === a.id}
-                    onClick={() => aplicarAgente(a, dadosAgente)}
+                    onClick={() => void aplicarAgente(a, dadosAgente)}
                     className={`rounded-lg border px-3 py-2 text-left text-xs ${
                       escolhido?.id === a.id
                         ? "border-emerald-500 bg-emerald-500/15 text-white"
@@ -389,29 +395,12 @@ export function AiWhatsAppCampaignDialog({
                   </button>
                 ))}
               </div>
-              {escolhido && (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    aria-label="Nome da sua empresa"
-                    value={dadosAgente.minhaEmpresa}
-                    maxLength={80}
-                    onChange={(e) =>
-                      aplicarAgente(escolhido, { ...dadosAgente, minhaEmpresa: e.target.value })
-                    }
-                    placeholder="Nome da sua empresa"
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                  <input
-                    aria-label="O que você oferece"
-                    value={dadosAgente.oferta}
-                    maxLength={80}
-                    onChange={(e) =>
-                      aplicarAgente(escolhido, { ...dadosAgente, oferta: e.target.value })
-                    }
-                    placeholder="O que você oferece"
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
+              {contaEscolhida && (
+                <p className="text-xs text-emerald-300">
+                  Vale o treinamento da sua conta (versão {contaEscolhida.versao}). Para mudar quem
+                  atende, empresa, oferta, preços ou instruções, edite em WhatsApp → Treinamento do
+                  agente.
+                </p>
               )}
             </fieldset>
           )}

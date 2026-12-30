@@ -17,6 +17,8 @@ export interface LaunchAiCampaignInput {
   campaignName: string;
   initialMessage: string;
   aiPrompt: string;
+  /** Agente treinado da conta: o treinamento salvo dele é o que a IA usa nas respostas. */
+  agenteContaId?: string;
   aiMaxTurns?: number;
   dispatchIntervalSeconds?: number;
   dailyLimitPerChip?: number;
@@ -89,6 +91,7 @@ export async function launchAiWhatsAppCampaign(
     campaign_type: "prospeccao",
     ai_auto_reply: true,
     ai_prompt: input.aiPrompt,
+    agente_conta_id: input.agenteContaId,
     ai_max_turns: input.aiMaxTurns ?? 8,
     ai_target_stage: "enriched",
     dispatch_interval_seconds: input.dispatchIntervalSeconds ?? 180,

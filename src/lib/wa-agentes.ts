@@ -228,6 +228,139 @@ export function promptDoAgente(agente: WaAgente, dados: DadosDoAgente): string {
   ].join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// Treinamento do agente: cada conta tem a SUA cópia editável de cada modelo. O modelo base (acima)
+// nunca muda; a cópia guarda campos simples e o system prompt final que a IA realmente usa.
+// ---------------------------------------------------------------------------
+
+export const MAX_PERGUNTAS_TREINAMENTO = 3;
+export const MAX_PROMPT = 12000;
+
+export type TreinamentoCampos = {
+  nomeAgente: string;
+  minhaEmpresa: string;
+  oferta: string;
+  /** Serviços e preços cadastrados: o ÚNICO lugar de onde o agente pode tirar valores. */
+  servicosPrecos: string;
+  tom: SdrAutonomoConfig["tone"];
+  /** No máximo 3 perguntas essenciais. */
+  perguntas: string[];
+  objecoes: string;
+  quandoTransferir: string;
+  regraAgenda: string;
+};
+
+export const TRANSFERIR_PADRAO =
+  "Quando a pessoa pedir preço ou valor, fizer uma pergunta específica que o treinamento não cobre, ou pedir para falar com uma pessoa.";
+export const AGENDA_PADRAO =
+  "Ofereça no máximo 3 horários livres da agenda. Só confirme um horário que esteja entre os livres informados.";
+
+/** Treinamento de partida de um modelo, com o que a conta já informou. */
+export function treinamentoPadrao(
+  agente: WaAgente,
+  dados: Partial<DadosDoAgente> = {},
+): TreinamentoCampos {
+  return {
+    nomeAgente: (dados.nomeAgente ?? "").trim(),
+    minhaEmpresa: (dados.minhaEmpresa ?? "").trim(),
+    oferta: (dados.oferta ?? "").trim(),
+    servicosPrecos: "",
+    tom: agente.tom,
+    perguntas: agente.perguntas.slice(0, MAX_PERGUNTAS_TREINAMENTO),
+    objecoes: agente.objecoes,
+    quandoTransferir: TRANSFERIR_PADRAO,
+    regraAgenda: AGENDA_PADRAO,
+  };
+}
+
+function linhaSe(rotulo: string, valor: string): string | null {
+  const v = valor.trim();
+  return v ? `${rotulo}: ${v}` : null;
+}
+
+/** System prompt composto dos campos simples. Preço só do cadastro, nunca inventado. */
+export function promptDoTreinamento(agente: WaAgente, c: TreinamentoCampos): string {
+  const perguntas = c.perguntas
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .slice(0, MAX_PERGUNTAS_TREINAMENTO);
+  const cadastro = c.servicosPrecos.trim();
+  return [
+    `Você atende pela empresa ${c.minhaEmpresa.trim() || "do cliente"} como "${agente.nome}".`,
+    linhaSe("Seu nome", c.nomeAgente),
+    linhaSe("Oferta", c.oferta),
+    `Tom de voz: ${c.tom}.`,
+    `Objetivo: ${agente.objetivo}`,
+    perguntas.length
+      ? `Perguntas de qualificação (no máximo ${MAX_PERGUNTAS_TREINAMENTO}, uma por vez, sem repetir o que a pessoa já disse): ${perguntas.map((p, i) => `${i + 1}) ${p}`).join("; ")}.`
+      : null,
+    linhaSe("Como contornar objeções", c.objecoes),
+    cadastro
+      ? `Serviços e preços cadastrados (única fonte de valores):\n${cadastro}`
+      : "Não há preços cadastrados: não cite valor nenhum.",
+    "Preço: só use valores que estejam no cadastro acima. Nunca invente preço, prazo, desconto ou resultado.",
+    linhaSe("Quando passar para uma pessoa", c.quandoTransferir || TRANSFERIR_PADRAO),
+    linhaSe("Agenda", c.regraAgenda || AGENDA_PADRAO),
+    `Nunca: ${agente.nunca}`,
+    "Se a pessoa recusar, agradeça e encerre.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Leitura segura dos campos guardados (a coluna é jsonb livre). */
+export function camposDoBanco(agente: WaAgente, bruto: unknown): TreinamentoCampos {
+  const base = treinamentoPadrao(agente);
+  if (!bruto || typeof bruto !== "object") return base;
+  const o = bruto as Record<string, unknown>;
+  const txt = (k: string, padrao: string) => (typeof o[k] === "string" ? (o[k] as string) : padrao);
+  const tons: SdrAutonomoConfig["tone"][] = ["consultivo", "direto", "amigavel", "executivo"];
+  const tom = tons.includes(o.tom as SdrAutonomoConfig["tone"])
+    ? (o.tom as SdrAutonomoConfig["tone"])
+    : base.tom;
+  return {
+    nomeAgente: txt("nomeAgente", base.nomeAgente),
+    minhaEmpresa: txt("minhaEmpresa", base.minhaEmpresa),
+    oferta: txt("oferta", base.oferta),
+    servicosPrecos: txt("servicosPrecos", base.servicosPrecos),
+    tom,
+    perguntas: Array.isArray(o.perguntas)
+      ? o.perguntas
+          .filter((p): p is string => typeof p === "string")
+          .slice(0, MAX_PERGUNTAS_TREINAMENTO)
+      : base.perguntas,
+    objecoes: txt("objecoes", base.objecoes),
+    quandoTransferir: txt("quandoTransferir", base.quandoTransferir),
+    regraAgenda: txt("regraAgenda", base.regraAgenda),
+  };
+}
+
+/** Campanha a partir do agente treinado da conta (o prompt vem do treinamento salvo). */
+export function campanhaDoTreinamento(
+  agente: WaAgente,
+  c: TreinamentoCampos,
+  prompt: string,
+  base: SdrAutonomoConfig,
+) {
+  const dados = { nomeAgente: c.nomeAgente, minhaEmpresa: c.minhaEmpresa, oferta: c.oferta };
+  return {
+    nome: agente.nome,
+    initialMessage: preencher(agente.abertura, dados),
+    aiPrompt: prompt,
+    sdrConfig: {
+      ...base,
+      sdr_name: c.nomeAgente.trim() || base.sdr_name,
+      company_offer: c.oferta.trim() || base.company_offer,
+      tone: c.tom,
+      qualification_questions: c.perguntas
+        .filter((p) => p.trim())
+        .map((p, i) => `${i + 1}) ${p.trim()}`)
+        .join("; "),
+      objections: c.objecoes,
+    } satisfies SdrAutonomoConfig,
+  };
+}
+
 /** Tudo que a campanha com IA precisa para sair com este agente. */
 export function campanhaDoAgente(agente: WaAgente, dados: DadosDoAgente, base: SdrAutonomoConfig) {
   return {
@@ -245,4 +378,7 @@ export function campanhaDoAgente(agente: WaAgente, dados: DadosDoAgente, base: S
   };
 }
 
-export type CampanhaDoAgente = ReturnType<typeof campanhaDoAgente>;
+export type CampanhaDoAgente = ReturnType<typeof campanhaDoAgente> & {
+  /** Agente treinado da conta que responde nesta campanha (vale o treinamento salvo dele). */
+  agenteContaId?: string;
+};

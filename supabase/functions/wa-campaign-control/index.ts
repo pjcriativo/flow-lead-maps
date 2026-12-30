@@ -298,6 +298,19 @@ Deno.serve(async (req) => {
         body.sdr_config && typeof body.sdr_config === "object" ? body.sdr_config : null;
       const sendWindowStart = text(body.send_window_start);
       const sendWindowEnd = text(body.send_window_end);
+      // Agente treinado da conta: só vale se pertencer à mesma organização da campanha.
+      let agenteContaId: string | null = null;
+      const agenteSolicitado = text(body.agente_conta_id);
+      if (agenteSolicitado) {
+        const { data: agenteDaOrg } = await admin
+          .from("wa_agentes_conta")
+          .select("id")
+          .eq("id", agenteSolicitado)
+          .eq("org_id", context.orgId)
+          .maybeSingle();
+        if (!agenteDaOrg) return json({ error: "Agente treinado não encontrado nesta conta." }, 400, req);
+        agenteContaId = agenteDaOrg.id as string;
+      }
 
       if (createdId) {
         const { error: patchError } = await admin
@@ -313,6 +326,7 @@ Deno.serve(async (req) => {
               ? { allowed_instance_ids: allowedInstanceIds }
               : {}),
             ...(sdrConfig ? { sdr_config: sdrConfig } : {}),
+            ...(agenteContaId ? { agente_conta_id: agenteContaId } : {}),
             ...(sendWindowStart ? { send_window_start: sendWindowStart } : {}),
             ...(sendWindowEnd ? { send_window_end: sendWindowEnd } : {}),
           })

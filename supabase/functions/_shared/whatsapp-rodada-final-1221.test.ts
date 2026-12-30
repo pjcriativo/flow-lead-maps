@@ -194,7 +194,7 @@ test("lembrete atrasado demais não sai", () => {
   assert.equal(aindaVale("d1", venc, t + 5 * 3600_000), false);
 });
 
-test("o envio dos lembretes não tem cron ligado (só SQL pronto em ops) e exige segredo", () => {
+test("o cron dos lembretes só existe em ops, com a autorização do dono registrada, e o worker exige segredo", () => {
   const worker = ler("supabase/functions/agenda-lembretes/index.ts");
   assert.match(worker, /Não autorizado/);
   assert.match(worker, /\.eq\("status", "pendente"\)/);
@@ -202,6 +202,6 @@ test("o envio dos lembretes não tem cron ligado (só SQL pronto em ops) e exige
   assert.equal(/cron\.schedule/.test(migration), false);
   assert.match(
     ler("supabase/ops/agenda_lembretes_cron.sql"),
-    /NÃO APLICAR sem ordem explícita do Marcos/,
+    /APLICADO EM PRODUÇÃO em 21\/12\/2026 com autorização do dono/,
   );
 });

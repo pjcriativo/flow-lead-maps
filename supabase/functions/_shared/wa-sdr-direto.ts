@@ -7,7 +7,8 @@ export const REGRAS_SDR_DIRETO = `Regras que valem acima do roteiro:
 - Se ela disser que está sem tempo ou sem equipe, reconheça e ofereça o caminho mais curto.
 - Nunca repita uma confirmação que já foi feita.
 - Pare de qualificar quando houver a necessidade, um pedido claro e quem decide.
-- Não invente preço, prazo ou escopo que não esteja escrito aqui: diga que depende do escopo e que um especialista confirma.`;
+- Não invente preço, prazo ou escopo que não esteja escrito aqui: diga que depende do escopo e que um especialista confirma.
+- Nunca invente nem envie link de reunião (Meet, Zoom ou outro): o vendedor abre a sala e manda o convite pela conversa.`;
 
 type Fala = { role: "user" | "assistant"; content: string };
 
@@ -89,5 +90,17 @@ export function continuacaoDeConversa(texto: string): boolean {
       limpo,
     ) ||
     (limpo.split(" ").length <= 4 && /\b(sim|ok|combinado|beleza|entendi|certo)\b/.test(limpo))
+  );
+}
+
+/** Pergunta comum sobre o serviço, feita por texto ou por áudio já transcrito ("vocês fazem loja
+ *  virtual?", "quanto tempo leva?", "o que está incluso?"). A IA responde com o que tem no
+ *  treinamento; não transfere em silêncio e nunca deixa o cliente sem retorno. Preço fica de
+ *  fora: esse caminho é o da transferência por regra. */
+export function perguntaComumDeServico(texto: string): boolean {
+  const limpo = semAcento(texto).replace(/[^a-z0-9? ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!limpo || perguntaDePreco(limpo)) return false;
+  return /\b(voces|vcs|a empresa|o servico)\b.*\b(fazem|faz|trabalham|trabalha|atendem|atende|oferecem|oferece|tem|tambem)\b|\b(quais|que) (servicos|tipos|opcoes|areas)\b|\b(o que|oque) (esta |ta |vem |inclui|incluso|inclusa|voces fazem|e o servico)\b|\bquanto tempo\b|\bprazo\b|\bcomo (funciona|e feito|e o processo|trabalham)\b|\bem quanto tempo\b|\bdemora\b|\bonde (fica|voces ficam|atendem)\b/.test(
+    limpo,
   );
 }

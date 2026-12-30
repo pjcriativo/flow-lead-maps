@@ -38,6 +38,7 @@ import {
   ehDescricaoDeImagem,
   exigeAtendimentoHumano,
   marcaDaCampanha,
+  perguntaComumDeServico,
   pedidoDeProposta,
   perguntasFeitas,
   semPerguntas,
@@ -341,7 +342,7 @@ Deno.serve(
     const { data: conversa } = await admin
       .from("wa_conversas")
       .select(
-        "id,org_id,instancia_id,normalized_phone,remote_contact_id,contact_name,lead_id,campanha_id,ai_enabled,ai_paused,ai_turns_count,ai_prompt,ai_devolvida_em",
+        "id,org_id,instancia_id,normalized_phone,remote_contact_id,contact_name,lead_id,campanha_id,ai_enabled,ai_paused,ai_turns_count,ai_prompt,ai_devolvida_em,ai_agente_id,ai_agente_versao",
       )
       .eq("id", conversationId)
       .eq("org_id", orgId)
@@ -355,7 +356,7 @@ Deno.serve(
     const { data: campanha } = conversa.campanha_id
       ? await admin
           .from("campanhas")
-          .select("id,nome,ai_auto_reply,ai_prompt,ai_max_turns,ai_target_stage,sdr_config")
+          .select("id,nome,ai_auto_reply,ai_prompt,ai_max_turns,ai_target_stage,sdr_config,agente_conta_id")
           .eq("id", conversa.campanha_id)
           .eq("org_id", orgId)
           .maybeSingle()
@@ -649,7 +650,41 @@ Deno.serve(
       conversa.ai_prompt || campanha?.ai_prompt || null,
     ].filter(Boolean);
 
-    const systemPrompt = sdrParts.length > 0 ? sdrParts.join("\n") : PROMPT_PADRAO;
+    // Agente treinado da conta: o treinamento SALVO dele é o system prompt (vale das próximas
+    // respostas em diante; conversa antiga e pipeline não mudam). Campanha antiga sem agente
+    // continua com o roteiro que já tinha.
+    const { data: agenteTreinado } = campanha?.agente_conta_id
+      ? await admin
+          .from("wa_agentes_conta")
+          .select("id,nome,prompt,versao")
+          .eq("id", campanha.agente_conta_id)
+          .eq("org_id", orgId)
+          .maybeSingle()
+      : { data: null };
+    if (
+      agenteTreinado &&
+      (conversa.ai_agente_id !== agenteTreinado.id ||
+        conversa.ai_agente_versao !== agenteTreinado.versao)
+    ) {
+      // Registra qual agente/versão responde, só quando muda (sem poluir a conversa).
+      await admin.from("wa_conversa_notas").insert({
+        org_id: orgId,
+        conversa_id: conversa.id,
+        author_id: null,
+        body: `[Agente IA] ${agenteTreinado.nome} · versão ${agenteTreinado.versao}`,
+      });
+      await admin
+        .from("wa_conversas")
+        .update({ ai_agente_id: agenteTreinado.id, ai_agente_versao: agenteTreinado.versao })
+        .eq("id", conversa.id)
+        .eq("org_id", orgId);
+    }
+
+    const systemPrompt = agenteTreinado
+      ? [agenteTreinado.prompt, conversa.ai_prompt].filter(Boolean).join("\n")
+      : sdrParts.length > 0
+        ? sdrParts.join("\n")
+        : PROMPT_PADRAO;
 
     const leadContext = lead
       ? `Empresa: ${lead.business_name ?? conversa.contact_name ?? "Empresa"} | Contato: ${lead.owner_name ?? conversa.contact_name ?? "Não informado"} | Nicho: ${lead.category ?? "Não informado"} | Cidade: ${lead.city ?? ""}/${lead.state ?? ""}`
@@ -879,6 +914,7 @@ Deno.serve(
       !decisaoFixa &&
       decision.transferir_humano &&
       !continuacaoDeConversa(inboundText) &&
+      !perguntaComumDeServico(inboundText) &&
       !ehDescricaoDeImagem(inboundText) &&
       !pedidoDeProposta(inboundText) &&
       !emConversaDeAgenda
