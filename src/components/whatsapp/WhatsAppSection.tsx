@@ -80,7 +80,8 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
     window.addEventListener(EVENTO_ABRIR_CONVERSA, irParaConversas);
     return () => window.removeEventListener(EVENTO_ABRIR_CONVERSA, irParaConversas);
   }, []);
-  const [conectado, setConectado] = useState<boolean>(false);
+  // null = ainda verificando: nunca mostrar "Desconectado" antes de saber.
+  const [conectado, setConectado] = useState<boolean | null>(null);
   const [parcial, setParcial] = useState<boolean>(false);
   const [temDisparo, setTemDisparo] = useState(true);
   const [carregandoStatus, setCarregandoStatus] = useState(false);
@@ -173,15 +174,19 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
             <div className="flex items-center gap-2.5">
               <div
                 title={
-                  conectado
-                    ? "Todos os sistemas operacionais conectados"
-                    : "Nenhum número conectado"
+                  conectado === null
+                    ? "Verificando a conexão"
+                    : conectado
+                      ? "Todos os sistemas operacionais conectados"
+                      : "Nenhum número conectado"
                 }
                 className={cn(
                   "flex items-center gap-2 rounded-full border px-3.5 py-1.5 backdrop-blur-md shadow-sm",
                   conectado
                     ? "border-emerald-500/30 bg-[#0d1f18]/90"
-                    : "border-rose-500/30 bg-[#2b1016]/90",
+                    : conectado === null
+                      ? "border-white/10 bg-[#161c28]/90"
+                      : "border-rose-500/30 bg-[#2b1016]/90",
                 )}
               >
                 <span className="relative flex h-2 w-2">
@@ -190,12 +195,14 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                       <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.9)]" />
                     </>
+                  ) : conectado === null ? (
+                    <span className="relative inline-flex h-2 w-2 animate-pulse rounded-full bg-white/40" />
                   ) : (
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]" />
                   )}
                 </span>
                 <span className="text-xs font-bold text-white">
-                  {conectado ? "Conectado" : "Desconectado"}
+                  {conectado === null ? "Verificando…" : conectado ? "Conectado" : "Desconectado"}
                 </span>
                 <span className="sr-only">Status da Conexão</span>
                 <ChevronDown className="h-3 w-3 text-home-muted" />

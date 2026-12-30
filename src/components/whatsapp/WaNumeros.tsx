@@ -773,7 +773,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-              {kpis?.conectados ?? 0}
+              {kpis ? kpis.conectados : "…"}
             </div>
             <div className="text-xs font-medium text-home-muted">Números conectados</div>
           </div>
@@ -791,7 +791,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-              {kpis?.desconectados ?? 0}
+              {kpis ? kpis.desconectados : "…"}
             </div>
             <div className="text-xs font-medium text-home-muted">Desconectado</div>
           </div>
@@ -809,7 +809,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-              {kpis?.reconexao ?? 0}
+              {kpis ? kpis.reconexao : "…"}
             </div>
             <div className="text-xs font-medium text-home-muted">Em reconexão</div>
           </div>
@@ -827,7 +827,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-              {kpis?.mensagensHoje ?? 0}
+              {kpis ? kpis.mensagensHoje : "…"}
             </div>
             <div className="text-xs font-medium text-home-muted">Mensagens hoje</div>
           </div>
@@ -845,7 +845,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black tracking-tight text-white sm:text-3xl truncate">
-              {kpis?.disponibilidade ?? "Dados insuficientes"}
+              {kpis ? (kpis.disponibilidade ?? "Dados insuficientes") : "…"}
             </div>
             <div className="text-xs font-medium text-home-muted">Disponibilidade</div>
           </div>
@@ -952,7 +952,9 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                   {chipsFiltrados.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-home-muted">
-                        Nenhum chip encontrado com os filtros selecionados.
+                        {carregando
+                          ? "Carregando os números..."
+                          : "Nenhum chip encontrado com os filtros selecionados."}
                       </td>
                     </tr>
                   ) : (
@@ -989,6 +991,9 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                               </div>
                               <span className="font-bold text-white flex items-center gap-1.5">
                                 {chip.nome}
+                                <span className="text-[10px] font-medium text-home-muted">
+                                  ID {chip.id.slice(0, 4)}
+                                </span>
                                 {chip.isPrincipal && (
                                   <span title="Chip Principal">
                                     <Crown className="h-3 w-3 text-amber-400 fill-amber-400/20 inline" />
@@ -1727,7 +1732,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                   {/* Centro do Donut */}
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="text-xl font-black text-white">
-                      {saude?.saudeGeralPct ?? 0}%
+                      {saude ? `${saude?.saudeGeralPct}%` : "…"}
                     </span>
                     <span className="text-[9px] font-medium text-home-muted">Saúde geral</span>
                   </div>
@@ -1747,7 +1752,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                     <span className="text-home-muted">Conectados</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-white">{saude?.conectados ?? 0}</span>
+                    <span className="font-bold text-white">{saude ? saude.conectados : "…"}</span>
                     <span className="w-8 text-right text-home-muted">
                       {saude?.conectadosPct ?? 0}%
                     </span>
@@ -1760,7 +1765,9 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                     <span className="text-home-muted">Desconectados</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-white">{saude?.desconectados ?? 0}</span>
+                    <span className="font-bold text-white">
+                      {saude ? saude.desconectados : "…"}
+                    </span>
                     <span className="w-8 text-right text-rose-400 font-medium">
                       {saude?.desconectadosPct ?? 0}%
                     </span>
@@ -1773,7 +1780,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                     <span className="text-home-muted">Em reconexão</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-white">{saude?.emReconexao ?? 0}</span>
+                    <span className="font-bold text-white">{saude ? saude.emReconexao : "…"}</span>
                     <span className="w-8 text-right text-home-muted">
                       {saude?.emReconexaoPct ?? 0}%
                     </span>
@@ -1786,7 +1793,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                     <span className="text-home-muted">Erro</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-white">{saude?.erro ?? 0}</span>
+                    <span className="font-bold text-white">{saude ? saude.erro : "…"}</span>
                     <span className="w-8 text-right text-home-muted">{saude?.erroPct ?? 0}%</span>
                   </div>
                 </div>

@@ -26,11 +26,15 @@ export function ServicosView() {
   const [edicao, setEdicao] = useState<Rascunho | null>(null);
   const [salvando, setSalvando] = useState(false);
 
+  const [falhou, setFalhou] = useState(false);
+
   const carregar = useCallback(() => {
+    setFalhou(false);
     listarServicos()
       .then(setServicos)
       .catch((e) => {
         setServicos([]);
+        setFalhou(true);
         toast.error(mensagemDe(e));
       });
   }, []);
@@ -46,6 +50,7 @@ export function ServicosView() {
       await salvarServico(edicao);
       toast.success("Serviço salvo.");
       setEdicao(null);
+      setServicos(null); // recarrega sem mostrar a lista antiga (ou "nenhum") no meio
       carregar();
     } catch (e) {
       toast.error(mensagemDe(e));
@@ -171,7 +176,9 @@ export function ServicosView() {
       ) : servicos.length === 0 && !edicao ? (
         <section className={PAINEL}>
           <p className="text-xs text-home-muted">
-            Nenhum serviço cadastrado. Cadastre o primeiro para montar a semana.
+            {falhou
+              ? "Não foi possível carregar os serviços. Recarregue a página."
+              : "Nenhum serviço cadastrado. Cadastre o primeiro para montar a semana."}
           </p>
         </section>
       ) : (

@@ -650,6 +650,7 @@ Deno.serve(async (req) => {
                   ai_enabled: true,
                   ai_paused: false,
                   ai_turns_count: 0,
+                  atendimento_humano_desde: null,
                   ai_prompt: campMeta.ai_prompt ?? null,
                 }
               : {}),
@@ -669,8 +670,9 @@ Deno.serve(async (req) => {
                 org_id: delivery.org_id,
                 normalized_phone: phone,
                 remote_contact_id: remoteJid,
-                status: "aberta",
-                origin: "campanha",
+                // valores aceitos pelas restrições da tabela
+                status: "waiting_contact",
+                origin: "whatsapp",
                 ...convPatch,
               })
               .select("id")

@@ -43,6 +43,7 @@ import {
   perguntasFeitas,
   semPerguntas,
 } from "../_shared/wa-sdr-direto.ts";
+import { juntarTreinamentoEServico } from "../_shared/wa-prompt.ts";
 import { extractProviderMessageId } from "../_shared/whatsapp-delivery-engine.ts";
 
 type SdrResult = {
@@ -356,7 +357,9 @@ Deno.serve(
     const { data: campanha } = conversa.campanha_id
       ? await admin
           .from("campanhas")
-          .select("id,nome,ai_auto_reply,ai_prompt,ai_max_turns,ai_target_stage,sdr_config,agente_conta_id")
+          .select(
+            "id,nome,ai_auto_reply,ai_prompt,ai_max_turns,ai_target_stage,sdr_config,agente_conta_id",
+          )
           .eq("id", conversa.campanha_id)
           .eq("org_id", orgId)
           .maybeSingle()
@@ -455,13 +458,13 @@ Deno.serve(
             .limit(1)
             .maybeSingle();
 
-          const senderChipId = notifChip?.id ?? conversa.instancia_id;
-          const senderResolved = senderChipId
-            ? await instanciaDaOrgComToken(admin, orgId, senderChipId)
-            : null;
+          // Celular de alerta primeiro; se ele falhar, o número que está atendendo a conversa.
+          const remetentes = [...new Set([notifChip?.id, conversa.instancia_id].filter(Boolean))];
           situacao = "sem chip conectado para enviar";
 
-          if (senderResolved?.token) {
+          for (const senderChipId of remetentes) {
+            const senderResolved = await instanciaDaOrgComToken(admin, orgId, senderChipId);
+            if (!senderResolved?.token) continue;
             // Alerta é só aviso: o número do lead não sai do sistema. A conversa se assume
             // pelo link interno (exige login) e continua no chip de prospecção.
             const naoQualificado = resultado === "recusou" || resultado === "descadastrou";
@@ -500,6 +503,7 @@ Deno.serve(
             situacao = envio.ok
               ? `enviado ao final ${sellerPhone.slice(-4)}`
               : "o provedor recusou o envio";
+            if (envio.ok) break;
           }
         }
       } catch (notifyErr) {
@@ -681,7 +685,7 @@ Deno.serve(
     }
 
     const systemPrompt = agenteTreinado
-      ? [agenteTreinado.prompt, conversa.ai_prompt].filter(Boolean).join("\n")
+      ? juntarTreinamentoEServico(agenteTreinado.prompt, conversa.ai_prompt)
       : sdrParts.length > 0
         ? sdrParts.join("\n")
         : PROMPT_PADRAO;

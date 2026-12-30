@@ -150,10 +150,12 @@ export function WaPainel({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-white">{numAtivos}</div>
+            <div className="text-2xl font-bold tracking-tight text-white">
+              {dados ? numAtivos : "…"}
+            </div>
             <div className="text-xs font-semibold text-white/95">Números ativos</div>
             <div className="text-[11px] text-home-muted truncate">
-              de {numConfigurados} configurados
+              {dados ? <>de {numConfigurados} configurados</> : "carregando"}
             </div>
           </div>
         </div>
@@ -166,7 +168,9 @@ export function WaPainel({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-white">{leadsWhatsapp}</div>
+            <div className="text-2xl font-bold tracking-tight text-white">
+              {dados ? leadsWhatsapp : "…"}
+            </div>
             <div className="text-xs font-semibold text-white/95">Leads com WhatsApp</div>
             <div className="text-[11px] text-home-muted truncate">em sua base</div>
           </div>
@@ -180,7 +184,9 @@ export function WaPainel({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-white">{campanhasEnviadas}</div>
+            <div className="text-2xl font-bold tracking-tight text-white">
+              {dados ? campanhasEnviadas : "…"}
+            </div>
             <div className="text-xs font-semibold text-white/95">Campanhas enviadas</div>
             <div className="text-[11px] text-home-muted truncate">nos últimos 30 dias</div>
           </div>
@@ -194,7 +200,9 @@ export function WaPainel({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-white">{conversasAtivas}</div>
+            <div className="text-2xl font-bold tracking-tight text-white">
+              {dados ? conversasAtivas : "…"}
+            </div>
             <div className="text-xs font-semibold text-white/95">Conversas ativas</div>
             <div className="text-[11px] text-home-muted truncate">agora no momento</div>
           </div>
@@ -208,7 +216,9 @@ export function WaPainel({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-white">{taxaResposta}</div>
+            <div className="text-2xl font-bold tracking-tight text-white">
+              {dados ? taxaResposta : "…"}
+            </div>
             <div className="text-xs font-semibold text-white/95">Taxa de resposta</div>
             <div className="text-[11px] text-home-muted truncate">média dos últimos 7 dias</div>
           </div>
@@ -222,7 +232,9 @@ export function WaPainel({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold tracking-tight text-white">{totalLeads}</div>
+            <div className="text-2xl font-bold tracking-tight text-white">
+              {dados ? totalLeads : "…"}
+            </div>
             <div className="text-xs font-semibold text-white/95">Total de leads</div>
             <div className="text-[11px] text-home-muted truncate">em sua organização</div>
           </div>
@@ -258,7 +270,7 @@ export function WaPainel({
                   <div className="flex flex-wrap items-center gap-4 pt-2 text-xs">
                     <span className="flex items-center gap-1.5">
                       <span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
-                      <strong className="text-white font-bold">{numAtivos}</strong>
+                      <strong className="text-white font-bold">{dados ? numAtivos : "…"}</strong>
                       <span className="text-home-muted text-[11px]">Números ativos</span>
                     </span>
                     <span className="flex items-center gap-1.5">
@@ -268,7 +280,9 @@ export function WaPainel({
                     </span>
                     <span className="flex items-center gap-1.5">
                       <span className="h-2 w-2 rounded-full bg-slate-400" />
-                      <strong className="text-white font-bold">{numDesconectados}</strong>
+                      <strong className="text-white font-bold">
+                        {dados ? numDesconectados : "…"}
+                      </strong>
                       <span className="text-home-muted text-[11px]">Desconectado</span>
                     </span>
                   </div>
@@ -610,7 +624,7 @@ export function WaPainel({
 
               <div className="text-right">
                 <div className="text-base font-bold text-white">
-                  {numAtivos}/{numConfigurados}
+                  {dados ? `${numAtivos}/${numConfigurados}` : "…"}
                 </div>
                 <div className="text-[10px] text-home-muted">números ativos</div>
               </div>

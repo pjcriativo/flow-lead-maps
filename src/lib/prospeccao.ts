@@ -762,6 +762,19 @@ export function motivoFora(
   return null;
 }
 
+/** Chip cujo número é um dos contatos de teste faz o papel do cliente: nunca envia. */
+export function ehChipDoTeste(numero: string, somenteNumeros: string[]): boolean {
+  const fim = finalDoNumero(numero);
+  return fim.length === 8 && somenteNumeros.some((n) => finalDoNumero(n) === fim);
+}
+
+/** Respondeu = mensagem do contato depois da abordagem. Sem abordagem, qualquer mensagem dele. */
+export function respondeuDepois(recebidasEm: string[], abordadoEm: string | null): boolean {
+  if (!abordadoEm) return recebidasEm.length > 0;
+  const corte = Date.parse(abordadoEm);
+  return recebidasEm.some((em) => Date.parse(em) >= corte);
+}
+
 /** Serviço de site prioriza quem não tem site; os demais priorizam contato e reputação. */
 export function pontosPorServico(l: LeadBase, ehSite: boolean): number {
   let pontos = finalDoNumero(l.whatsapp ?? l.phone).length === 8 ? 40 : 0;
@@ -930,7 +943,7 @@ export function agrupar(linhas: LinhaRelatorio[], por: Dimensao): Grupo[] {
     };
     g.captados++;
     g.abordados += Number(l.abordado);
-    g.responderam += Number(l.respondeu);
+    g.responderam += Number(l.abordado && l.respondeu);
     g.qualificados += Number(l.qualificado);
     g.reunioes += Number(l.reuniao);
     g.descadastros += Number(l.descadastrou);
@@ -961,7 +974,7 @@ export function sugestoes(linhas: LinhaRelatorio[]) {
     if (l.horaEnvio === null) continue;
     const h = horas.get(l.horaEnvio) ?? { enviados: 0, respostas: 0 };
     h.enviados++;
-    h.respostas += Number(l.respondeu);
+    h.respostas += Number(l.abordado && l.respondeu);
     horas.set(l.horaEnvio, h);
   }
   const melhor = [...horas.entries()]

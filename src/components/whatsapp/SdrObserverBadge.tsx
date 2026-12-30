@@ -36,12 +36,8 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
           ai_paused?: boolean | null;
           ai_turns_count?: number | null;
         };
-        if (!row.ai_enabled) {
-          setState(null);
-          return;
-        }
         setState({
-          aiEnabled: true,
+          aiEnabled: Boolean(row.ai_enabled),
           aiPaused: Boolean(row.ai_paused),
           turns: Number(row.ai_turns_count ?? 0),
         });
@@ -57,7 +53,15 @@ export function SdrObserverBadge({ conversaId }: SdrObserverBadgeProps) {
     };
   }, [conversaId]);
 
-  if (!state?.aiEnabled) return null;
+  if (!state) return null;
+  if (!state.aiEnabled)
+    return (
+      <div className="mt-1">
+        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+          <Hand className="h-3 w-3" /> Atendendo: humano (IA não ligada nesta conversa)
+        </span>
+      </div>
+    );
 
   const alternar = async () => {
     setBusy(true);

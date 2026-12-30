@@ -34,7 +34,10 @@ export function SaudeDosNumeros({ chips, alertas }: { chips: SaudeChip[]; alerta
           <tbody className="text-white/90">
             {chips.map((c) => (
               <tr key={c.id} className="border-t border-white/5">
-                <td className="py-2">Final {c.final || "sem número"}</td>
+                <td className="py-2">
+                  Final {c.final || "sem número"}
+                  <span className="ml-2 text-[10px] text-home-muted">ID {c.id.slice(0, 4)}</span>
+                </td>
                 <td className="py-2">
                   <span
                     className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${ESTADOS[c.estado].classe}`}
@@ -43,7 +46,7 @@ export function SaudeDosNumeros({ chips, alertas }: { chips: SaudeChip[]; alerta
                   </span>
                 </td>
                 <td className="py-2">
-                  {c.abordagens} / {c.teto}
+                  {c.estado === "fora" ? "não usa" : `${c.abordagens} / ${c.teto}`}
                 </td>
                 <td className="py-2">{c.entregues}</td>
                 <td className="py-2">{c.respostas}</td>

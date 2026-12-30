@@ -7,6 +7,7 @@ import {
   MAX_PERGUNTAS_TREINAMENTO,
   MAX_PROMPT,
   promptDoTreinamento,
+  SEM_PRECOS,
   type TreinamentoCampos,
 } from "@/lib/wa-agentes";
 import {
@@ -54,7 +55,15 @@ export function WaTreinamentoAgente({
     () => (base ? promptDoTreinamento(base, campos) : agente.prompt),
     [base, campos, agente.prompt],
   );
-  const promptFinal = promptLivre ? promptTexto : promptDosCampos;
+  // Prompt livre antigo não pode negar preços que estão preenchidos no campo.
+  const promptFinal = promptLivre
+    ? campos.servicosPrecos.trim()
+      ? promptTexto.replace(
+          SEM_PRECOS,
+          `Serviços e preços cadastrados (única fonte de valores):\n${campos.servicosPrecos.trim()}`,
+        )
+      : promptTexto
+    : promptDosCampos;
   const alterado =
     promptFinal !== atual.prompt || JSON.stringify(campos) !== JSON.stringify(atual.campos);
 
@@ -82,13 +91,10 @@ export function WaTreinamentoAgente({
     }
   };
 
+  const [pedindoRestaurar, setPedindoRestaurar] = useState(false);
   const restaurar = async () => {
-    if (
-      !window.confirm(
-        "Restaurar o padrão do modelo? As suas instruções editadas deste agente serão substituídas. Campanhas e histórico não são apagados.",
-      )
-    )
-      return;
+    setPedindoRestaurar(false);
+    setConfirmacao(null);
     setOcupado("restaurar");
     try {
       const novo = await restaurarPadrao(atual);
@@ -175,7 +181,7 @@ export function WaTreinamentoAgente({
               maxLength={3000}
               value={campos.servicosPrecos}
               placeholder={
-                "Ex:\nSite institucional: a partir de R$ 1.500\nLoja virtual: sob consulta"
+                "Escreva aqui um serviço e o preço por linha. Vazio = o agente não cita valores."
               }
               onChange={(e) => mudar("servicosPrecos", e.target.value)}
             />
@@ -333,11 +339,40 @@ export function WaTreinamentoAgente({
           </p>
         )}
 
+        {pedindoRestaurar && (
+          <div
+            role="alertdialog"
+            aria-label="Confirmar restauração"
+            className="mt-3 rounded-xl border border-home-orange/40 bg-home-orange/10 p-3"
+          >
+            <p className="text-xs text-white">
+              Restaurar o padrão do modelo? As suas instruções editadas deste agente serão apagadas
+              e a versão sobe. Campanhas e histórico continuam.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={restaurar}
+                className="cursor-pointer rounded-xl bg-home-orange px-3 py-1.5 text-xs font-bold text-white"
+              >
+                Sim, restaurar
+              </button>
+              <button
+                type="button"
+                onClick={() => setPedindoRestaurar(false)}
+                className="cursor-pointer rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             disabled={ocupado !== null}
-            onClick={restaurar}
+            onClick={() => setPedindoRestaurar(true)}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/5 disabled:opacity-50"
           >
             {ocupado === "restaurar" ? (

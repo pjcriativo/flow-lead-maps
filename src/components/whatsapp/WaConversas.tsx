@@ -342,6 +342,9 @@ function pipelineFromLead(status: unknown): PipelineEtapa {
 export function WaConversas() {
   // Estado das conversas
   const [contatos, setContatos] = useState<ContatoConversa[]>([]);
+  // Antes da primeira resposta do servidor não se mostra zero como se fosse fato.
+  const [listaCarregada, setListaCarregada] = useState(false);
+  const total = (n: number) => (listaCarregada ? n : "…");
   const [contatoAtivoId, setContatoAtivoId] = useState<string>("");
   const [kpis, setKpis] = useState<WaConversaKpis>({
     conversasAtivas: 0,
@@ -540,6 +543,7 @@ export function WaConversas() {
           chip: conversation.instancia,
         }));
         setContatos((anteriores) => mesclarListaComDetalhe(anteriores, mapped));
+        setListaCarregada(true);
         try {
           const avatars = await sincronizarAvataresConversas(
             mapped.map((contact) => contact.id),
@@ -1241,7 +1245,9 @@ export function WaConversas() {
         if (tipo === "image") setTextoMensagem("");
         toast.success(tipo === "image" ? "Foto enviada." : "Áudio enviado.");
       } else {
-        toast.error(resultado.error ?? "O WhatsApp não confirmou o envio. Confira antes de repetir.");
+        toast.error(
+          resultado.error ?? "O WhatsApp não confirmou o envio. Confira antes de repetir.",
+        );
       }
     } catch (error) {
       setErroEnvio(error instanceof Error ? error.message : "Não foi possível enviar o arquivo.");
@@ -1472,7 +1478,7 @@ export function WaConversas() {
                     : "border border-transparent bg-[#111723] text-home-muted hover:text-white",
                 )}
               >
-                Todas ({contatos.length})
+                {listaCarregada ? <>Todas ({contatos.length})</> : "Todas (…)"}
               </button>
               <button
                 type="button"
@@ -1484,7 +1490,7 @@ export function WaConversas() {
                     : "border border-transparent bg-[#111723] text-home-muted hover:text-white",
                 )}
               >
-                Não lidas ({contatos.filter((c) => c.naoLidas > 0).length})
+                Não lidas ({total(contatos.filter((c) => c.naoLidas > 0).length)})
               </button>
               <button
                 type="button"
@@ -1497,25 +1503,25 @@ export function WaConversas() {
                 )}
               >
                 Em atendimento (
-                {contatos.filter((c) => c.statusAtendimento === "em_atendimento").length})
+                {total(contatos.filter((c) => c.statusAtendimento === "em_atendimento").length)})
               </button>
               {(
                 [
                   [
                     "minhas",
-                    `Minhas (${contatos.filter((c) => c.assignedTo === usuarioAtualId).length})`,
+                    `Minhas (${total(contatos.filter((c) => c.assignedTo === usuarioAtualId).length)})`,
                   ],
                   [
                     "nao_atribuidas",
-                    `Não atribuídas (${contatos.filter((c) => !c.assignedTo).length})`,
+                    `Não atribuídas (${total(contatos.filter((c) => !c.assignedTo).length)})`,
                   ],
                   [
                     "aguardando",
-                    `Aguardando (${contatos.filter((c) => c.statusAtendimento === "aguardando").length})`,
+                    `Aguardando (${total(contatos.filter((c) => c.statusAtendimento === "aguardando").length)})`,
                   ],
                   [
                     "concluidas",
-                    `Concluídas (${contatos.filter((c) => c.statusAtendimento === "concluida").length})`,
+                    `Concluídas (${total(contatos.filter((c) => c.statusAtendimento === "concluida").length)})`,
                   ],
                 ] as Array<[FiltroConversa, string]>
               ).map(([filter, label]) => (
@@ -1540,7 +1546,9 @@ export function WaConversas() {
           <div className="flex-1 overflow-y-auto p-2 space-y-1 scrollbar-thin scrollbar-thumb-white/10">
             {contatosFiltrados.length === 0 ? (
               <div className="p-8 text-center text-xs text-home-muted">
-                Nenhuma conversa encontrada para o filtro atual.
+                {listaCarregada
+                  ? "Nenhuma conversa encontrada para o filtro atual."
+                  : "Carregando conversas..."}
               </div>
             ) : (
               contatosFiltrados.map((c) => {
@@ -1846,7 +1854,12 @@ export function WaConversas() {
                           ))}
                         {m.midia?.tipo === "audio" &&
                           (m.midia.url ? (
-                            <audio controls preload="none" src={m.midia.url} className="mb-2 max-w-full" />
+                            <audio
+                              controls
+                              preload="none"
+                              src={m.midia.url}
+                              className="mb-2 max-w-full"
+                            />
                           ) : (
                             <div className="mb-2 text-xs italic text-home-muted">
                               🎤 Áudio (arquivo não disponível para exibir)

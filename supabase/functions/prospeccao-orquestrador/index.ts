@@ -38,6 +38,8 @@ import {
   motivoDoFreio,
   motivoFora,
   planejarEnvios,
+  ehChipDoTeste,
+  respondeuDepois,
   pontosPorServico,
   regrasDoFluxo,
   ritmoEfetivo,
@@ -185,6 +187,7 @@ async function carregarChips(admin: Db, c: Contexto): Promise<Chip[]> {
   const escolhidos = (linhas ?? []).filter(
     (i: Record<string, unknown>) =>
       !i.is_notification_chip &&
+      !ehChipDoTeste(String(i.numero ?? ""), c.config.somente_numeros ?? []) &&
       (!c.config.chip_ids?.length || c.config.chip_ids.includes(i.id as string)),
   );
   const desde = new Date(Date.now() - 30 * 86400_000).toISOString();
@@ -296,6 +299,25 @@ async function chamarBusca(
   throw new Error(ultimoErro || "A busca não respondeu.");
 }
 
+/** Cadastros dos contatos de teste (casados pelos 8 últimos dígitos). */
+async function contatosDoTeste(admin: Db, c: Contexto): Promise<Linha[]> {
+  const achados: Linha[] = [];
+  for (const numero of c.config.somente_numeros ?? []) {
+    const fim = numero.replace(/\D/g, "").slice(-8);
+    if (fim.length < 8) continue;
+    const { data, error } = await admin
+      .from("leads")
+      .select(
+        "id,business_name,whatsapp,phone,whatsapp_opt_in,whatsapp_opt_in_at,whatsapp_consent_source,whatsapp_consent_purpose,whatsapp_opt_out",
+      )
+      .eq("org_id", c.orgId)
+      .or(`whatsapp.like.%${fim},phone.like.%${fim}`);
+    falha(error, "contato de teste");
+    achados.push(...((data ?? []) as Linha[]));
+  }
+  return achados;
+}
+
 // ---------------------------------------------------------------------------
 // Simulação: não envia e não grava lead. Só a busca gratuita em modo de contagem.
 // ---------------------------------------------------------------------------
@@ -319,7 +341,11 @@ async function simular(admin: Db, c: Contexto, actor: string) {
 
   const buscas = new Map<string, Record<string, unknown>>();
   const resultado = [];
-  for (const dia of dias) {
+  const numerosTeste = c.config.somente_numeros ?? [];
+  const contatosTeste = numerosTeste.length ? await contatosDoTeste(admin, c) : [];
+  const autorizados = contatosTeste.filter((l) => !motivoFora(l, c.regras, numerosTeste));
+  const saidas = contatosTeste.filter((l) => l.whatsapp_opt_out).length;
+  for (const dia of numerosTeste.length ? [] : dias) {
     const chave = `${dia.nicho}|${dia.cidade}|${dia.uf}|${dia.bairro ?? ""}|${dia.quantidade}`;
     let contagem = buscas.get(chave);
     if (!contagem) {
@@ -336,7 +362,7 @@ async function simular(admin: Db, c: Contexto, actor: string) {
     const servico = c.servicos.get(dia.servicoId!)!;
     const novos = Math.min(Number(contagem!.novos ?? 0), dia.quantidade);
     const comContato = Math.min(Number(contagem!.comContato ?? 0), novos);
-    const quantos = c.config.somente_numeros?.length ? c.config.somente_numeros.length : comContato;
+    const quantos = comContato;
     const plano = planejarEnvios(
       quantos,
       chips.map((x) => ({ ...x, enviadosHoje: 0 })),
@@ -379,7 +405,48 @@ async function simular(admin: Db, c: Contexto, actor: string) {
     });
   }
 
+  // Modo de teste: nenhuma busca, nenhum número de produção. Sai na hora, dentro da janela.
+  for (const dia of numerosTeste.length ? dias : []) {
+    const servico = c.servicos.get(dia.servicoId!)!;
+    const vendedor = (membros ?? []).find((m: { user_id: string }) => m.user_id === dia.vendedorId);
+    const perfil = (perfis ?? []).find((p: { id: string }) => p.id === dia.vendedorId);
+    resultado.push({
+      dia: NOME_DIA_SEMANA[dia.diaSemana],
+      pausado: dia.pausado,
+      nicho: dia.nicho,
+      cidade: dia.cidade,
+      servico: servico.nome,
+      pedido: numerosTeste.length,
+      encontrados: contatosTeste.length,
+      jaNaBase: contatosTeste.length,
+      novos: 0,
+      comContato: autorizados.length,
+      erro: null,
+      janela: `${dia.janelaInicio} às ${dia.janelaFim}`,
+      mensagem: mensagemPara(c.regras.mensagem, {
+        empresa: String(autorizados[0]?.business_name ?? "Contato de teste"),
+        cidade: dia.cidade,
+        servico: servico.nome,
+        agente: String(c.agente?.campos?.nomeAgente ?? ""),
+        minhaEmpresa: c.empresa,
+      }),
+      abordagensNoDia: autorizados.length,
+      ficaParaDepois: 0,
+      porChip: {},
+      primeiroEnvio: null,
+      ultimoEnvio: null,
+      vendedor: perfil?.full_name || perfil?.email || null,
+      vendedorTemAlerta: Boolean(vendedor?.whatsapp_notificacao),
+    });
+  }
+
   const avisos: string[] = [];
+  if (numerosTeste.length && !autorizados.length)
+    avisos.push(
+      saidas
+        ? "O contato de teste está descadastrado: reative a autorização na ficha do lead."
+        : "O contato de teste não tem cadastro com autorização de WhatsApp: nada será enviado.",
+    );
   if (!dias.length) avisos.push("Nenhum dia completo em Minha semana.");
   for (const d of incompletos)
     avisos.push(`${NOME_DIA_SEMANA[d.diaSemana]} está incompleto: ${erroNoDia(d)}`);
@@ -413,7 +480,7 @@ async function simular(admin: Db, c: Contexto, actor: string) {
     dias: resultado,
     avisos,
     podeAtivar,
-    descadastrados: descadastrados ?? 0,
+    descadastrados: numerosTeste.length ? saidas : (descadastrados ?? 0),
     chips: chips.map((x) => ({
       id: x.id,
       nome: x.nome,
@@ -490,7 +557,7 @@ async function buscarELista(admin: Db, c: Contexto, dia: DiaPlano, exec: Execuca
     .eq("list_id", listId);
   let captados = jaNaLista ?? 0;
   const faltam = dia.quantidade - captados;
-  if (faltam > 0) {
+  if (faltam > 0 && !c.config.somente_numeros?.length) {
     await chamarBusca(c, actor, dia, faltam, false, async (evento) => {
       if (evento.type !== "lead") return;
       const lead = evento.lead as { id: string };
@@ -678,11 +745,14 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
       .eq("status", "concluida");
   }
 
+  // Modo de teste: só há contatos de teste na fila; sai na hora, sem o ritmo de produção.
+  const teste = Boolean(c.config.somente_numeros?.length);
+
   const { error: erroAjuste } = await admin
     .from("campanhas")
     .update({
       execucao_id: exec.id,
-      ritmo: { ...ritmo, fimDeSemana: [0, 6].includes(dia.diaSemana) },
+      ritmo: teste ? null : { ...ritmo, fimDeSemana: [0, 6].includes(dia.diaSemana) },
       ai_auto_reply: true,
       ai_prompt: promptDaCampanha(c, servico),
       ai_max_turns: c.regras.maxRespostas,
@@ -731,7 +801,9 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
   for (let i = 0; i < naOrdem.length; i++) {
     const lead = naOrdem[i];
     const envio = plano[i];
-    const quando = new Date(envio?.em ?? Date.now() + 86400_000).toISOString();
+    const quando = new Date(
+      teste ? Date.now() : (envio?.em ?? Date.now() + 86400_000),
+    ).toISOString();
     const { error: erroEnvio } = await admin
       .from("wa_envios")
       .update({
@@ -778,6 +850,31 @@ async function abordar(admin: Db, c: Contexto, dia: DiaPlano, exec: Execucao, ac
 async function hashDe(texto: string): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Ativação em modo de teste: nova rodada no mesmo dia e disparo imediato, sem esperar o relógio.
+ * Marcar "buscando" antes impede o tick do cron de rodar a mesma execução ao mesmo tempo.
+ */
+async function dispararTeste(admin: Db, orgId: string): Promise<void> {
+  const hoje = dataBrasilia(new Date());
+  const { error } = await admin
+    .from("prospeccao_execucoes")
+    .update({ status: "buscando", campanha_id: null, updated_at: new Date().toISOString() })
+    .eq("org_id", orgId)
+    .eq("data", hoje);
+  falha(error, "nova rodada de teste");
+  const r = await tickDaConta(admin, orgId, true);
+  console.log(JSON.stringify({ event: "prospeccao_teste", resultado: r }));
+  await fetch(`${URL_SB()}/functions/v1/wa-send-worker`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+      "x-cron-secret": Deno.env.get("CRON_SECRET") ?? "",
+    },
+    body: "{}",
+  });
 }
 
 /** Nós Follow-up e Recuperação: só quem nunca respondeu; a primeira resposta encerra. */
@@ -988,7 +1085,7 @@ async function sinaisDeRisco(admin: Db, c: Contexto, chips: Chip[]) {
   });
 }
 
-async function tickDaConta(admin: Db, orgId: string): Promise<string> {
+async function tickDaConta(admin: Db, orgId: string, forcar = false): Promise<string> {
   const c = await carregarContexto(admin, orgId);
   if (!c || !c.config.ativa || c.config.pausada || !c.config.ativada_por) return "parada";
   const actor = c.config.ativada_por;
@@ -1050,7 +1147,7 @@ async function tickDaConta(admin: Db, orgId: string): Promise<string> {
     exec = data;
   } else if (exec.status === "buscando" || exec.status === "erro") {
     // retoma busca interrompida depois de 10 minutos, sem repetir quem já entrou na lista
-    if (Date.now() - Date.parse(exec.updated_at) < 10 * 60_000) return "em_andamento";
+    if (!forcar && Date.now() - Date.parse(exec.updated_at) < 10 * 60_000) return "em_andamento";
     await atualizarExecucao(admin, exec.id, { status: "buscando", erro: null });
     exec.status = "buscando";
   }
@@ -1164,7 +1261,7 @@ async function sincronizarEstados(admin: Db, c: Contexto) {
     });
   const [envios, mensagens, conversas, reunioes, historico, membros] = await Promise.all([
     porLead("wa_envios", "lead_id,campanha_id,status,stage,accepted_at"),
-    porLead("wa_mensagens", "lead_id,direcao"),
+    porLead("wa_mensagens", "lead_id,direcao,criado_em"),
     porLead("wa_conversas", "lead_id,ai_turns_count,atendimento_humano_desde"),
     porLead("agenda_compromissos", "lead_id,status,fim"),
     emBlocos(ids, async (bloco) => {
@@ -1275,7 +1372,10 @@ async function sincronizarEstados(admin: Db, c: Contexto) {
         vendedor: exec?.vendedor_id ? (nomeDe.get(exec.vendedor_id) ?? "") : "Rodízio",
         data: exec?.data ?? dataBrasilia(new Date(l.created_at)),
         abordado: enviado,
-        respondeu: respostas > 0,
+        respondeu: respondeuDepois(
+          msgs.filter((m) => m.direcao === "in").map((m) => m.criado_em),
+          inicial?.accepted_at ?? null,
+        ),
         qualificado:
           e.estado === "qualificado" ||
           e.estado === "reuniao_marcada" ||
@@ -1370,11 +1470,12 @@ async function painel(admin: Db, orgId: string) {
       .eq("org_id", orgId),
   ]);
 
+  // Abordados e responderam saem das mesmas linhas que Estado dos leads e Desempenho usam.
+  const linhasHoje = c
+    ? (await sincronizarEstados(admin, c)).map((l) => l.relatorio).filter((l) => l.data === hoje)
+    : [];
   const doDia = (envios ?? []).filter(
     (e: { accepted_at: string | null }) => e.accepted_at && e.accepted_at >= inicio,
-  );
-  const conversasRespondidas = new Set(
-    (entradas ?? []).map((m: { conversa_id: string }) => m.conversa_id),
   );
   const saiu = (notas ?? []).map((n: { conversa_id: string }) => n.conversa_id);
   const { data: conversasSaida } = saiu.length
@@ -1400,6 +1501,7 @@ async function painel(admin: Db, orgId: string) {
     const naRotacao =
       i.funcao === "disparo" &&
       !i.is_notification_chip &&
+      !ehChipDoTeste(String(i.numero ?? ""), c?.config.somente_numeros ?? []) &&
       (!c?.config.chip_ids?.length || c.config.chip_ids.includes(i.id as string));
     return {
       id: i.id,
@@ -1470,8 +1572,8 @@ async function painel(admin: Db, orgId: string) {
       naFila: (envios ?? []).filter((e: { status: string }) =>
         ["queued", "scheduled", "processing"].includes(e.status),
       ).length,
-      abordados: doDia.length,
-      responderam: conversasRespondidas.size,
+      abordados: linhasHoje.filter((l) => l.abordado).length,
+      responderam: linhasHoje.filter((l) => l.abordado && l.respondeu).length,
       qualificados,
       reunioes: reunioesHoje ?? 0,
     },
@@ -1708,6 +1810,16 @@ Deno.serve(async (req) => {
         .eq("org_id", auth.orgId);
       falha(error, "ativação");
       await registrar(admin, auth.orgId, "agenda", "semana ativada");
+      if (c.config.somente_numeros?.length) {
+        const trabalho = dispararTeste(admin, auth.orgId).catch((e) =>
+          console.error("prospeccao teste", String(e)),
+        );
+        // deno-lint-ignore no-explicit-any
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const runtime = (globalThis as any).EdgeRuntime;
+        if (runtime?.waitUntil) runtime.waitUntil(trabalho);
+        else await trabalho;
+      }
       return json({ ok: true }, 200, req);
     }
 

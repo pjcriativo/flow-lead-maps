@@ -216,7 +216,8 @@ export function SdrAutonomoConfigModal({
                 <HelpTip id="sdr_autonomo" />
               </div>
               <p className="text-xs text-slate-400">
-                O SDR conduz a qualificação no WhatsApp, move para Qualificação e notifica o vendedor.
+                O SDR conduz a qualificação no WhatsApp, move para Qualificação e notifica o
+                vendedor.
               </p>
             </div>
           </div>
@@ -315,7 +316,10 @@ export function SdrAutonomoConfigModal({
                         key={v}
                         type="button"
                         onClick={() =>
-                          onChange({ ...value, initialMessage: `${value.initialMessage} ${v}`.trim() })
+                          onChange({
+                            ...value,
+                            initialMessage: `${value.initialMessage} ${v}`.trim(),
+                          })
                         }
                         className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-orange-300 hover:bg-slate-700"
                       >
@@ -426,7 +430,8 @@ export function SdrAutonomoConfigModal({
                   <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
                     <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
                     <span>
-                      Dentro das boas práticas de contingência anti-bloqueio (3 a 5 min recomendado).
+                      Dentro das boas práticas de contingência anti-bloqueio (3 a 5 min
+                      recomendado).
                     </span>
                   </div>
                 )}
@@ -500,7 +505,9 @@ export function SdrAutonomoConfigModal({
                             <span className="font-medium text-white">
                               {chip.numero ?? chip.nome}
                             </span>
-                            <span className="text-[10px] text-slate-400">({chip.nome})</span>
+                            <span className="text-[10px] text-slate-400">
+                              ({chip.nome} · ID {chip.id.slice(0, 4)})
+                            </span>
                           </div>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
@@ -531,7 +538,9 @@ export function SdrAutonomoConfigModal({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
-                    onClick={() => updateSdr({ notify_mode: "round_robin", notify_seller_id: null })}
+                    onClick={() =>
+                      updateSdr({ notify_mode: "round_robin", notify_seller_id: null })
+                    }
                     className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
                       value.sdrConfig.notify_mode === "round_robin"
                         ? "border-emerald-500 bg-emerald-500/10 text-white"

@@ -90,6 +90,13 @@ export function CanvasView() {
     void carregar();
   }, [carregar]);
 
+  /** Número digitado no modo de teste é o cliente: não entra no rodízio. */
+  const ehDoTeste = (final: string) =>
+    numerosTeste
+      .split(/[,;\n]+/)
+      .map((n) => n.replace(/\D/g, ""))
+      .some((n) => n.length >= 8 && n.slice(-4) === final);
+
   const executar = async (nome: string, acao: () => Promise<void>) => {
     setOcupado(nome);
     try {
@@ -516,14 +523,22 @@ export function CanvasView() {
             <p className="text-xs font-semibold text-white/90">Números do rodízio</p>
             <div className="mt-2 flex flex-wrap gap-3">
               {chips
-                .filter((c) => c.estado !== "fora" || config.chipIds.includes(c.id))
+                .filter(
+                  (c) => c.estado !== "fora" || config.chipIds.includes(c.id) || ehDoTeste(c.final),
+                )
                 .map((c) => (
                   <label key={c.id} className="flex items-center gap-2 text-xs text-white">
                     <input
                       type="checkbox"
-                      checked={!config.chipIds.length || config.chipIds.includes(c.id)}
+                      disabled={ehDoTeste(c.final)}
+                      checked={
+                        !ehDoTeste(c.final) &&
+                        (!config.chipIds.length || config.chipIds.includes(c.id))
+                      }
                       onChange={(e) => {
-                        const todos = chips.filter((x) => x.estado !== "fora").map((x) => x.id);
+                        const todos = chips
+                          .filter((x) => x.estado !== "fora" && !ehDoTeste(x.final))
+                          .map((x) => x.id);
                         const atuais = config.chipIds.length ? config.chipIds : todos;
                         const novos = e.target.checked
                           ? [...new Set([...atuais, c.id])]
@@ -532,7 +547,10 @@ export function CanvasView() {
                         mudarConfig({ chipIds: novos });
                       }}
                     />
-                    Final {c.final}
+                    Final {c.final} · ID {c.id.slice(0, 4)}
+                    {ehDoTeste(c.final) && (
+                      <span className="text-[10px] text-home-muted">(cliente do teste)</span>
+                    )}
                   </label>
                 ))}
               {!chips.length && (
@@ -640,11 +658,12 @@ function ResultadoSimulacao({ r }: { r: Simulacao }) {
         </p>
       ))}
       <p className="text-xs text-home-muted">
-        Ritmo {r.ritmo.nome}: de {r.ritmo.intervaloMin} a {r.ritmo.intervaloMax} min entre envios,
-        pausa longa por bloco, {r.ritmo.inicialChip} no primeiro dia até {r.ritmo.tetoChip} por
-        número. Agente:{" "}
-        {r.agente ? `${r.agente.nome} (versão ${r.agente.versao})` : "não escolhido"}.
-        Descadastrados na base (nunca recebem): {r.descadastrados}.
+        {r.modoTeste.length ? "Em teste o envio é imediato. Em produção, ritmo " : "Ritmo "}
+        {r.ritmo.nome}: de {r.ritmo.intervaloMin} a {r.ritmo.intervaloMax} min entre envios, pausa
+        longa por bloco, {r.ritmo.inicialChip} no primeiro dia até {r.ritmo.tetoChip} por número.
+        Agente: {r.agente ? `${r.agente.nome} (versão ${r.agente.versao})` : "não escolhido"}.
+        {r.modoTeste.length ? "Contatos de teste descadastrados" : "Descadastrados na base"} (nunca
+        recebem): {r.descadastrados}.
         {r.modoTeste.length ? ` Modo de teste: só final ${r.modoTeste.join(", ")}.` : ""}
       </p>
       <div className="grid gap-3 lg:grid-cols-2">
@@ -655,11 +674,13 @@ function ResultadoSimulacao({ r }: { r: Simulacao }) {
               {d.pausado ? " (pausado)" : ""}
             </h3>
             <p className="mt-1 text-[11px] text-home-muted">
-              {d.servico} · pedido {d.pedido} · busca achou {d.encontrados} · já na base{" "}
-              {d.jaNaBase} · novos {d.novos} · com telefone {d.comContato}
+              {r.modoTeste.length
+                ? `${d.servico} · só o teste: ${d.pedido} contato(s) · ${d.comContato} com autorização · nenhuma busca é feita`
+                : `${d.servico} · pedido ${d.pedido} · busca achou ${d.encontrados} · já na base ${d.jaNaBase} · novos ${d.novos} · com telefone ${d.comContato}`}
             </p>
             <p className="mt-1 text-[11px] text-home-muted">
-              Janela {d.janela} · cabem {d.abordagensNoDia}
+              Janela {d.janela} · {r.modoTeste.length ? "envio imediato para" : "cabem"}{" "}
+              {d.abordagensNoDia}
               {d.primeiroEnvio ? ` (${d.primeiroEnvio} a ${d.ultimoEnvio})` : ""}
               {d.ficaParaDepois ? ` · ${d.ficaParaDepois} ficam para depois` : ""}
             </p>

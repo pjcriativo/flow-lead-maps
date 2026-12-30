@@ -281,6 +281,9 @@ function linhaSe(rotulo: string, valor: string): string | null {
   return v ? `${rotulo}: ${v}` : null;
 }
 
+/** Linha do prompt quando o campo de preços está vazio. */
+export const SEM_PRECOS = "Não há preços cadastrados: não cite valor nenhum.";
+
 /** System prompt composto dos campos simples. Preço só do cadastro, nunca inventado. */
 export function promptDoTreinamento(agente: WaAgente, c: TreinamentoCampos): string {
   const perguntas = c.perguntas
@@ -300,7 +303,7 @@ export function promptDoTreinamento(agente: WaAgente, c: TreinamentoCampos): str
     linhaSe("Como contornar objeções", c.objecoes),
     cadastro
       ? `Serviços e preços cadastrados (única fonte de valores):\n${cadastro}`
-      : "Não há preços cadastrados: não cite valor nenhum.",
+      : SEM_PRECOS,
     "Preço: só use valores que estejam no cadastro acima. Nunca invente preço, prazo, desconto ou resultado.",
     c.roteiro.trim()
       ? `Roteiro da empresa (siga a ordem, o vocabulário e os argumentos; adapte ao que a pessoa disser, sem mandar tudo de uma vez nem repetir o que já foi dito):\n${c.roteiro.trim()}`
