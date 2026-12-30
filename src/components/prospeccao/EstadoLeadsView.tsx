@@ -15,7 +15,7 @@ const quando = (iso: string) =>
 
 export function EstadoLeadsView() {
   const [leads, setLeads] = useState<LeadDaProspeccao[] | null>(null);
-  const [captadosHoje, setCaptadosHoje] = useState(0);
+  const [captadosHoje, setCaptadosHoje] = useState<number | null>(null);
   const [filtro, setFiltro] = useState<EstadoLead | "todos">("todos");
   const [aberto, setAberto] = useState<string | null>(null);
 
@@ -23,7 +23,7 @@ export function EstadoLeadsView() {
     try {
       const resposta = await listarLeadsDaProspeccao();
       setLeads(resposta.leads);
-      setCaptadosHoje(resposta.captadosHoje ?? 0);
+      setCaptadosHoje(resposta.captadosHoje ?? null);
     } catch (e) {
       setLeads([]);
       toast.error(mensagemDe(e));
@@ -46,8 +46,12 @@ export function EstadoLeadsView() {
       ) : (
         <>
           <p className="text-xs text-home-muted">
-            Captados hoje: <strong className="text-white">{captadosHoje}</strong> · na prospecção
-            (todos os dias): <strong className="text-white">{leads.length}</strong>
+            {captadosHoje !== null && (
+              <>
+                Captados hoje: <strong className="text-white">{captadosHoje}</strong> ·{" "}
+              </>
+            )}
+            na prospecção (todos os dias): <strong className="text-white">{leads.length}</strong>
           </p>
           <div className="flex flex-wrap gap-2">
             {(["todos", ...Object.keys(ESTADOS_LEAD)] as (EstadoLead | "todos")[])
