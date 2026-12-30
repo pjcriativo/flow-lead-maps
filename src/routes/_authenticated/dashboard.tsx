@@ -50,6 +50,9 @@ import {
   type InfluencersSubView,
 } from "@/components/home-premium/DashboardSidebar";
 import { HomePremiumView } from "@/components/home-premium/HomePremiumView";
+import { CanvasView } from "@/components/prospeccao/CanvasView";
+import { SemanaView } from "@/components/prospeccao/SemanaView";
+import { ServicosView } from "@/components/prospeccao/ServicosView";
 import { FlowMarketingPage } from "@/components/marketing-ai/FlowMarketingPage";
 import { AgentesEstrategiasPage } from "@/components/marketing-ai/agentes/AgentesEstrategiasPage";
 import { MarketingConteudoPage } from "@/components/marketing-ai/conteudos/MarketingConteudoPage";
@@ -275,6 +278,9 @@ function Dashboard() {
         "flex min-h-dvh w-full overflow-x-hidden",
         section === "home" ||
           section === "leads" ||
+          section === "semana" ||
+          section === "canvas" ||
+          section === "servicos" ||
           section === "listas" ||
           section === "pipeline" ||
           section === "campanhas" ||
@@ -331,6 +337,9 @@ function Dashboard() {
         className={cn(
           "min-w-0 flex-1 overflow-x-hidden",
           (section === "home" ||
+            section === "semana" ||
+            section === "canvas" ||
+            section === "servicos" ||
             section === "leads" ||
             section === "pipeline" ||
             section === "campanhas" ||
@@ -346,6 +355,9 @@ function Dashboard() {
             "bg-home-background pt-14 lg:pt-0",
           section === "instagram" && "p-0",
           section !== "home" &&
+            section !== "semana" &&
+            section !== "canvas" &&
+            section !== "servicos" &&
             section !== "leads" &&
             section !== "pipeline" &&
             section !== "campanhas" &&
@@ -377,6 +389,9 @@ function Dashboard() {
             onOpenProfile={() => selectSection("settings")}
           />
         )}
+        {section === "semana" && <SemanaView />}
+        {section === "canvas" && <CanvasView />}
+        {section === "servicos" && <ServicosView />}
         {section === "buscar" && (
           <GoogleMapsPremiumView
             isSuperAdmin={userProfile?.is_super_admin === true}

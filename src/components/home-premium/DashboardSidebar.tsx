@@ -4,7 +4,10 @@ import {
   BarChart3,
   Bell,
   BrainCircuit,
+  Briefcase,
   CalendarDays,
+  CalendarRange,
+  Waypoints,
   ChartNoAxesCombined,
   ChevronDown,
   ChevronRight,
@@ -107,7 +110,10 @@ interface NavigationGroup {
 const NAVIGATION_GROUPS: NavigationGroup[] = [
   {
     items: [
-      { label: "Home", section: "home", icon: Home, homeActive: true },
+      { label: "Hoje", section: "home", icon: Home, homeActive: true },
+      { label: "Minha semana", section: "semana", icon: CalendarRange },
+      { label: "Canvas", section: "canvas", icon: Waypoints },
+      { label: "Serviços", section: "servicos", icon: Briefcase },
       { label: "Gestão", icon: LayoutDashboard, managementGroup: true },
       { label: "Campanhas", section: "campanhas", icon: Megaphone },
       { label: "Flow Marketing AI", section: "marketing", icon: Sparkles, badge: "Em breve" },

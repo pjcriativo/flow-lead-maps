@@ -57,22 +57,15 @@ type Body = {
   raio_km?: number;
   /** Distingue o pino manual das coordenadas automáticas da cidade. */
   usar_area_mapa?: boolean;
+  /** Só conta o que a busca traria: não grava lead nem consome o plano. */
+  simular?: boolean;
+  /** Usado apenas no modo interno. */
+  actor_user_id?: string;
 };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return corsPreflightResponse(req);
   if (req.method !== "POST") return json({ error: "Método não permitido" }, 405, req);
-
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
-    global: { headers: { Authorization: authHeader } },
-  });
-
-  const { data: userData, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !userData.user) return json({ error: "Não autenticado" }, 401, req);
-  if (!(await acessoFerramentaLiberado(supabase, userData.user.id)))
-    return json({ error: "Acesso aguardando liberação do administrador" }, 403, req);
-  const userId = userData.user.id;
 
   let body: Body;
   try {
@@ -80,6 +73,35 @@ Deno.serve(async (req) => {
   } catch {
     return json({ error: "Requisição inválida." }, 400, req);
   }
+
+  // Modo interno (orquestrador da prospecção): segredo do servidor + usuário que ativou a semana.
+  // Só fontes sem custo; a fonte paga continua exigindo o clique de uma pessoa.
+  const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
+  const interno = cronSecret !== "" && req.headers.get("x-cron-secret") === cronSecret;
+  if (interno && body.fonte !== "osm" && body.fonte !== "geoapify") {
+    return json({ error: "Fonte não permitida na busca automática." }, 403, req);
+  }
+
+  const authHeader = req.headers.get("Authorization") ?? "";
+  const supabase = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get(interno ? "SUPABASE_SERVICE_ROLE_KEY" : "SUPABASE_ANON_KEY")!,
+    interno
+      ? { auth: { persistSession: false } }
+      : { global: { headers: { Authorization: authHeader } } },
+  );
+
+  let userId: string;
+  if (interno) {
+    if (!body.actor_user_id) return json({ error: "Usuário da automação ausente." }, 422, req);
+    userId = body.actor_user_id;
+  } else {
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !userData.user) return json({ error: "Não autenticado" }, 401, req);
+    userId = userData.user.id;
+  }
+  if (!(await acessoFerramentaLiberado(supabase, userId)))
+    return json({ error: "Acesso aguardando liberação do administrador" }, 403, req);
 
   // service role para medir o consumo do plano (funções SECURITY DEFINER; resolvem a org)
   const admin = createClient(
@@ -264,6 +286,18 @@ Deno.serve(async (req) => {
         }
 
         send({ type: "log", message: `${candidates.length} candidatos únicos. Qualificando...` });
+
+        if (body.simular === true && (fonte === "osm" || fonte === "geoapify")) {
+          send({
+            type: "simulacao",
+            encontrados: collected.length,
+            jaConhecidos: alreadyKnown,
+            novos: candidates.length,
+            comContato: candidates.filter((p) => !!p.phone).length,
+          });
+          controller.close();
+          return;
+        }
 
         // Fase 2 (comum a toda fonte): enriquecer, pontuar e gravar.
         let confirmed = 0;

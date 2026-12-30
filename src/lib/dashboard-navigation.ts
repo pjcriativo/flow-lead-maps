@@ -1,5 +1,8 @@
 export const DASHBOARD_SECTION_IDS = [
   "home",
+  "semana",
+  "canvas",
+  "servicos",
   "buscar",
   "instagram",
   "listas",

@@ -43,6 +43,9 @@ import { WaAgentes } from "./WaAgentes";
 import { WaNumeros } from "./WaNumeros";
 import { WaAutomacao } from "./WaAutomacao";
 import { WaRelatorios } from "./WaRelatorios";
+import { FluxosWhatsApp } from "@/components/prospeccao/FluxosWhatsApp";
+import { SaudeDosNumeros } from "@/components/prospeccao/SaudeDosNumeros";
+import { carregarPainel, type Painel } from "@/services/prospeccao";
 
 export type AbaWhatsApp =
   "painel" | "conversas" | "campanhas" | "automacao" | "scripts" | "numeros" | "relatorios";
@@ -269,14 +272,24 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
         {aba === "conversas" && <WaConversas />}
         {aba === "campanhas" && <WaCampanhas onConectar={() => setAba("numeros")} />}
         {aba === "automacao" && (
-          <WaAutomacao
-            onIrParaCampanhas={() => setAba("campanhas")}
-            onIrParaScripts={() => setAba("scripts")}
-            onIrParaNumeros={() => setAba("numeros")}
+          <FluxosWhatsApp
+            onAgentes={() => setAba("scripts")}
+            regrasAntigas={
+              <WaAutomacao
+                onIrParaCampanhas={() => setAba("campanhas")}
+                onIrParaScripts={() => setAba("scripts")}
+                onIrParaNumeros={() => setAba("numeros")}
+              />
+            }
           />
         )}
         {aba === "scripts" && <WaAgentes roteiros={<WaScripts />} />}
-        {aba === "numeros" && <WaNumeros onMudou={checarConexao} />}
+        {aba === "numeros" && (
+          <div className="space-y-4">
+            <SaudeDaConta />
+            <WaNumeros onMudou={checarConexao} />
+          </div>
+        )}
         {aba === "relatorios" && (
           <WaRelatorios
             onIrParaNumeros={() => setAba("numeros")}
@@ -288,6 +301,16 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
       </div>
     </div>
   );
+}
+
+function SaudeDaConta() {
+  const [painel, setPainel] = useState<Painel | null>(null);
+  useEffect(() => {
+    carregarPainel()
+      .then(setPainel)
+      .catch(() => toast.error("Não foi possível carregar a saúde dos números."));
+  }, []);
+  return painel ? <SaudeDosNumeros chips={painel.chips} alertas={painel.alertas} /> : null;
 }
 
 // Aba de Gestão de Números / Conexão (Legado preservado)

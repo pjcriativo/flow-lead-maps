@@ -12,6 +12,13 @@ import {
   shouldRetryDelivery,
 } from "../_shared/whatsapp-delivery-engine.ts";
 import { contatoExistente } from "../_shared/whatsapp-conversation.ts";
+import {
+  type Ritmo,
+  dataBrasilia,
+  diaDaSemana,
+  esperaDoChip,
+  tetoDoChipHoje,
+} from "../../../src/lib/prospeccao.ts";
 
 type ReservedDelivery = {
   id: string;
@@ -176,7 +183,7 @@ Deno.serve(async (req) => {
       admin
         .from("campanhas")
         .select(
-          "id,status,approved_at,dispatch_enabled,dispatch_interval_seconds,daily_limit_per_chip,allowed_instance_ids,send_window_start,send_window_end,schedule_timezone",
+          "id,status,approved_at,dispatch_enabled,dispatch_interval_seconds,daily_limit_per_chip,allowed_instance_ids,send_window_start,send_window_end,schedule_timezone,ritmo",
         )
         .eq("id", delivery.campanha_id)
         .eq("org_id", delivery.org_id)
@@ -479,6 +486,57 @@ Deno.serve(async (req) => {
       });
       summary.rotated++;
       delivery.instancia_id = escolha.chipId;
+    }
+
+    // Ritmo da prospecção: intervalo aleatório por número, pausa longa por bloco e aquecimento.
+    // Campanha manual não tem ritmo e segue como antes.
+    const ritmo = campaign?.ritmo as (Ritmo & { fimDeSemana?: boolean }) | null | undefined;
+    if (ritmo) {
+      const agora = Date.now();
+      const hoje = dataBrasilia(new Date(agora));
+      const { data: recentes } = await admin
+        .from("wa_envios")
+        .select("enviado_em")
+        .eq("org_id", delivery.org_id)
+        .eq("instancia_id", escolha.chipId)
+        .in("status", ["accepted", "sent", "delivered", "read"])
+        .gte("enviado_em", new Date(agora - 30 * 86400_000).toISOString())
+        .order("enviado_em", { ascending: false })
+        .limit(2000);
+      const datas = (recentes ?? []).map((r: { enviado_em: string }) => r.enviado_em);
+      const deHoje = datas.filter((d: string) => dataBrasilia(new Date(d)) === hoje);
+      const diasAntes = new Set(
+        datas.map((d: string) => dataBrasilia(new Date(d))).filter((d: string) => d !== hoje),
+      ).size;
+      let liberadoEm = 0;
+      if (!ritmo.fimDeSemana && [0, 6].includes(diaDaSemana(hoje))) {
+        liberadoEm = agora + 60 * 60 * 1000;
+      } else if (deHoje.length >= tetoDoChipHoje(ritmo, diasAntes)) {
+        liberadoEm = agora + 60 * 60 * 1000;
+      } else if (deHoje.length > 0) {
+        liberadoEm =
+          Date.parse(deHoje[0]) +
+          esperaDoChip(ritmo, `${hoje}:${escolha.chipId}`, deHoje.length) * 1000;
+      }
+      if (liberadoEm > agora) {
+        await admin
+          .from("wa_envios")
+          .update({
+            status: "queued",
+            worker_id: null,
+            reserved_at: null,
+            lease_expires_at: null,
+            next_attempt_at: new Date(liberadoEm).toISOString(),
+            last_error_code: "ritmo_seguro",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", delivery.id)
+          .eq("org_id", delivery.org_id)
+          .eq("worker_id", workerId)
+          .eq("status", "processing");
+        summary.deferred++;
+        continue;
+      }
     }
 
     const resolvedInstance = await instanciaDaOrgComToken(admin, delivery.org_id, escolha.chipId);

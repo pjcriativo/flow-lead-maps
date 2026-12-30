@@ -13,7 +13,7 @@ const home = readFileSync("src/components/home-premium/HomePremiumView.tsx", "ut
 const sidebar = readFileSync("src/components/home-premium/DashboardSidebar.tsx", "utf8");
 
 test("a Gestão aparece logo após Home e reúne os oito destinos comerciais na ordem definida", () => {
-  const homeIndex = sidebar.indexOf('{ label: "Home"');
+  const homeIndex = sidebar.indexOf('{ label: "Hoje"');
   const managementIndex = sidebar.indexOf('{ label: "Gestão"');
   const campaignsIndex = sidebar.indexOf('{ label: "Campanhas"');
 
@@ -64,26 +64,11 @@ test("a rota autenticada abre a Home Premium em vez da busca do Google Maps", ()
   assert.match(dashboardRoute, /<HomePremiumView/);
 });
 
-test("a Home mantém todos os blocos do layout executivo aprovado", () => {
-  for (const component of [
-    "DashboardHeader",
-    "OverviewHero",
-    "KpiCards",
-    "PerformanceChart",
-    "ChannelSummaryCards",
-    "RecentActivityCard",
-    "UsageInsightsCard",
-  ]) {
-    assert.match(home, new RegExp(`<${component}`));
-  }
-
-  for (const copy of [
-    "Desempenho por canal",
-    "Distribuição de leads",
-    "Leads recentes",
-    "Atividades recentes",
-    "Plano Profissional",
-  ]) {
+test("Hoje mostra só dados reais da conta: nada da Home demonstrativa", () => {
+  assert.match(home, /<DashboardHeader/);
+  assert.match(home, /carregarPainel/);
+  assert.doesNotMatch(home, /home-premium-data|RECENT_LEADS|PERFORMANCE_DATA|Plano Profissional/);
+  for (const copy of ["Esperando o vendedor", "O que a máquina fez", "Aguardando autorização"]) {
     assert.match(home, new RegExp(copy));
   }
 });

@@ -175,3 +175,7 @@ verify_jwt = false
 # Worker dos lembretes da agenda interna (server-to-server): exige CRON_SECRET/WA_WORKER_SECRET ou service_role.
 # O cron NÃO está ligado: ver supabase/ops/agenda_lembretes_cron.sql (envio só com ordem do Marcos).
 verify_jwt = false
+
+[functions.prospeccao-orquestrador]
+# Orquestrador da prospecção. Ações do usuário exigem JWT (validado no código) e o tick do cron exige CRON_SECRET.
+verify_jwt = false
