@@ -63,6 +63,7 @@ import {
   salvarModeloPersonalizadoOrg,
   salvarAssinaturaOrg,
 } from "@/services/templates-service";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 interface BibliotecaTemplatesViewProps {
   user?: {
@@ -209,7 +210,11 @@ export function BibliotecaTemplatesView({
   };
 
   const handleDeleteTemplate = async (template: EmailTemplateItem) => {
-    if (!confirm(`Excluir o modelo "${template.nome}"? Campanhas antigas manterão o snapshot.`))
+    if (
+      !(await pedirConfirmacao(
+        `Excluir o modelo "${template.nome}"? Campanhas antigas manterão o snapshot.`,
+      ))
+    )
       return;
     try {
       await excluirModeloPersonalizadoOrg(orgId, template.id);
@@ -238,7 +243,7 @@ export function BibliotecaTemplatesView({
   };
 
   const handleDeleteSignature = async (signature: CorporateSignatureItem) => {
-    if (!confirm(`Excluir a assinatura "${signature.nome}"?`)) return;
+    if (!(await pedirConfirmacao(`Excluir a assinatura "${signature.nome}"?`))) return;
     try {
       await excluirAssinaturaOrg(orgId, signature.id);
       setMinhasAssinaturas(await listarAssinaturasOrg(orgId));

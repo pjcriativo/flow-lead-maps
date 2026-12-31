@@ -34,6 +34,7 @@ import { LeadsTable } from "./LeadsTable";
 import type { LeadMenuAction } from "./LeadActionsMenu";
 import { leadsToCsv, toLeadItem, type LeadItem } from "./leads-premium-data";
 import { useLeadsPremium } from "./useLeadsPremium";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 interface LeadsPremiumViewProps {
   user?: {
@@ -159,7 +160,8 @@ export function LeadsPremiumView({
               ...(values.reativarDescadastro && editingLead.record.whatsapp_opt_out
                 ? { whatsapp_opt_out: false, whatsapp_opt_out_at: null }
                 : {}),
-              whatsapp_consent_source: editingLead.record.whatsapp_consent_source || "cadastro_manual",
+              whatsapp_consent_source:
+                editingLead.record.whatsapp_consent_source || "cadastro_manual",
               whatsapp_consent_purpose:
                 editingLead.record.whatsapp_consent_purpose || "prospeccao_comercial",
             }
@@ -206,7 +208,11 @@ export function LeadsPremiumView({
   };
   const removeSelectedLead = async () => {
     if (!selectedLead || !leadsState.context?.canDelete) return;
-    if (!window.confirm(`Excluir "${selectedLead.company}"? Esta ação não pode ser desfeita.`))
+    if (
+      !(await pedirConfirmacao(
+        `Excluir "${selectedLead.company}"? Esta ação não pode ser desfeita.`,
+      ))
+    )
       return;
     try {
       await deleteMutation.mutateAsync(selectedLead.id);
@@ -235,7 +241,7 @@ export function LeadsPremiumView({
     const ids = [...selectedIds];
     if (!ids.length || !leadsState.context?.canDelete) return;
     const aviso = `Excluir ${ids.length} lead(s)? O histórico de envios deles também é apagado e quem pediu para não receber deixa de constar como descadastrado. Não dá para desfazer.`;
-    if (!window.confirm(aviso)) return;
+    if (!(await pedirConfirmacao(aviso))) return;
     setBulkBusy(true);
     try {
       const excluidos = await deleteLeads(ids);
@@ -256,7 +262,7 @@ export function LeadsPremiumView({
   };
 
   // Menu "⋮" de cada linha: age sobre ESTE lead (as ações em lote seguem usando a seleção).
-  const handleRowAction = (action: LeadMenuAction, lead: LeadItem) => {
+  const handleRowAction = async (action: LeadMenuAction, lead: LeadItem) => {
     switch (action) {
       case "details":
         setSelectedLead(lead);
@@ -297,7 +303,10 @@ export function LeadsPremiumView({
       }
       case "delete":
         if (!leadsState.context?.canDelete) break;
-        if (!window.confirm(`Excluir "${lead.company}"? Esta ação não pode ser desfeita.`)) break;
+        if (
+          !(await pedirConfirmacao(`Excluir "${lead.company}"? Esta ação não pode ser desfeita.`))
+        )
+          break;
         deleteMutation
           .mutateAsync(lead.id)
           .catch((error) =>

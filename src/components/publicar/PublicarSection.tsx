@@ -29,6 +29,7 @@ import {
   despublicarSite,
   marcarStatus,
 } from "@/services/publicacao";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const STATUS_LABEL: Record<SitePublicadoStatus, string> = {
   publicado: "Publicado",
@@ -163,7 +164,9 @@ export function PublicarSection() {
 
   const handleExcluir = async (site: SitePublicado) => {
     if (
-      !confirm(`Despublicar "${nomeSite(site)}"? Os arquivos são apagados (o registro é mantido).`)
+      !(await pedirConfirmacao(
+        `Despublicar "${nomeSite(site)}"? Os arquivos são apagados (o registro é mantido).`,
+      ))
     )
       return;
     setAcaoId(site.id);

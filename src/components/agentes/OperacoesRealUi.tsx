@@ -17,6 +17,7 @@ import {
   type CargaMemoria,
   type CargaOperacoes,
 } from "@/services/agente-operacoes";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const CARD = "rounded-2xl border border-[#1e2638] bg-[#0c1017]/90 p-5 shadow-xl";
 const BTN =
@@ -156,9 +157,11 @@ export function OperacoesRealPanel({ modo = "gestao" }: { modo?: "gestao" | "res
                       <button
                         className={cn(BTN, "border-rose-500/30 text-rose-300")}
                         disabled={ocupado}
-                        onClick={() => {
+                        onClick={async () => {
                           if (
-                            confirm("Encerrar a operação? Tarefas ainda na fila serão canceladas.")
+                            await pedirConfirmacao(
+                              "Encerrar a operação? Tarefas ainda na fila serão canceladas.",
+                            )
                           )
                             void alterar(o.id, "encerrada");
                         }}

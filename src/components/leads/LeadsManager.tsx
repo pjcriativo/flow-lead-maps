@@ -67,6 +67,7 @@ import {
   PAGE_SIZE,
 } from "./leads-shared";
 import { LeadDetalhe } from "./LeadDetalhe";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 export function LeadsManager({
   onOpenRedesign,
@@ -192,7 +193,10 @@ export function LeadsManager({
   };
 
   const handleDelete = async (lead: Lead) => {
-    if (!confirm(`Excluir "${lead.business_name}"? Esta ação não pode ser desfeita.`)) return;
+    if (
+      !(await pedirConfirmacao(`Excluir "${lead.business_name}"? Esta ação não pode ser desfeita.`))
+    )
+      return;
     const prev = leads;
     setLeads((p) => p.filter((l) => l.id !== lead.id));
     try {
@@ -208,7 +212,10 @@ export function LeadsManager({
   const excluirEmMassa = async () => {
     const ids = [...sel];
     if (!ids.length) return;
-    if (!confirm(`Excluir ${ids.length} lead(s)? Esta ação não pode ser desfeita.`)) return;
+    if (
+      !(await pedirConfirmacao(`Excluir ${ids.length} lead(s)? Esta ação não pode ser desfeita.`))
+    )
+      return;
     setAcaoMassa("excluir");
     const prev = leads;
     setLeads((p) => p.filter((l) => !sel.has(l.id)));
@@ -287,9 +294,9 @@ export function LeadsManager({
     const ids = [...sel];
     if (!ids.length) return;
     if (
-      !confirm(
+      !(await pedirConfirmacao(
         `Gerar site para ${ids.length} lead(s)? A preparação leva alguns segundos. Os sites nascem como rascunho, sem publicar.`,
-      )
+      ))
     )
       return;
     setAcaoMassa("site");

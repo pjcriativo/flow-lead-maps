@@ -13,6 +13,7 @@ import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { initPostHog, posthog } from "@/lib/posthog";
 import { Toaster } from "@/components/ui/sonner";
+import { ConfirmacaoHost } from "@/components/ui/confirmacao";
 import { lerConfigPublica } from "@/services/config-publica";
 import {
   BRAND_NAME,
@@ -212,6 +213,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
+      <ConfirmacaoHost />
       <Toaster richColors theme="dark" position="top-center" />
     </QueryClientProvider>
   );

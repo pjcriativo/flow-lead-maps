@@ -6,6 +6,7 @@ import { Plus, Trash2, Loader2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { adminAcao, type Role, type Staff } from "@/services/admin";
 import { cn } from "@/lib/utils";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const PAPEL_LABEL: Record<string, string> = {
   admin: "Admin",
@@ -137,7 +138,8 @@ export function AdminStaffs({ staffs, onMudou }: { staffs: Staff[]; onMudou: () 
     }
   };
   const remover = async (s: Staff) => {
-    if (!confirm(`Remover ${s.email} da organização? A conta não é apagada.`)) return;
+    if (!(await pedirConfirmacao(`Remover ${s.email} da organização? A conta não é apagada.`)))
+      return;
     try {
       const r = await adminAcao("staff_remove", { user_id: s.user_id });
       if (!r.ok) toast.error(`Falha: ${r.reason}`);

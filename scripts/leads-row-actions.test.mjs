@@ -56,7 +56,7 @@ test("per-row bulk actions target only that lead and deletion keeps its permissi
   assert.match(tratamento, /case "list":\s*setSelectedIds\(new Set\(\[lead\.id\]\)\)/);
   assert.match(tratamento, /exportSelected\(\[lead\.id\]\)/);
   assert.match(tratamento, /if \(!leadsState\.context\?\.canDelete\) break;/);
-  assert.match(tratamento, /window\.confirm\(/);
+  assert.match(tratamento, /await pedirConfirmacao\(/);
   assert.match(menu, /canDelete \? \(/);
 });
 

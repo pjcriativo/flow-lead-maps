@@ -41,6 +41,7 @@ import {
   type PipelineStageKey,
 } from "./pipeline-premium-data";
 import { pipelineKeys, usePipelinePremium } from "./usePipelinePremium";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 interface PipelinePremiumViewProps {
   user?: { name: string; avatarUrl: string; initials: string };
@@ -251,9 +252,9 @@ export function PipelinePremiumView({
     const ids = [...selectedIds];
     if (!ids.length || !pipeline.canDelete) return;
     if (
-      !window.confirm(
+      !(await pedirConfirmacao(
         `Excluir ${ids.length} oportunidade(s) selecionada(s)? Esta ação não pode ser desfeita.`,
-      )
+      ))
     ) {
       return;
     }

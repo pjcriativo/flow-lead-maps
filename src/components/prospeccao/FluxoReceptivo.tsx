@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import type { AgenteDaConta } from "@/services/agentes-conta";
 import { configurarFontePaga, configurarReceptivo, type Painel } from "@/services/prospeccao";
 import { BOTAO, CAMPO, PAINEL, ROTULO, mensagemDe } from "./base";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const PASSOS = [
   "A pessoa chama primeiro",
@@ -50,9 +51,9 @@ function Formulario({
     if (
       ligar &&
       !lista.length &&
-      !window.confirm(
+      !(await pedirConfirmacao(
         "Sem modo de teste, a IA passa a responder qualquer pessoa nova que chamar. Ligar assim mesmo?",
-      )
+      ))
     )
       return;
     setOcupado(true);
@@ -163,9 +164,9 @@ export function FontePaga({ painel, onSalvo }: { painel: Painel; onSalvo: () => 
   const salvar = async (ligar: boolean) => {
     if (
       ligar &&
-      !window.confirm(
+      !(await pedirConfirmacao(
         `A busca automática vai gastar saldo pago da Apify, até US$ ${teto} por mês. Ligar?`,
-      )
+      ))
     )
       return;
     try {

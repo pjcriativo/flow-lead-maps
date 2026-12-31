@@ -38,6 +38,7 @@ import { decidirPropostaOperacao } from "@/services/agente-operacoes";
 import { CeoEstadoPill } from "./CeoRealUi";
 import { estadoDoAgente, type EquipeReal } from "./useEquipeReal";
 import type { CeoReal } from "./useCeoReal";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const CARD = "rounded-2xl border border-[#1e2638] bg-[#0c1017]/90 p-5 shadow-xl";
 const BTN =
@@ -201,9 +202,9 @@ export function EquipeRealPanel({
             type="button"
             disabled={ocupado}
             className={BTN_OK}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
+                await pedirConfirmacao(
                   `Criar ${faltam.length} agente(s) INATIVOS com as permissões padrão do papel (somente leitura)?`,
                 )
               ) {
@@ -412,9 +413,9 @@ export function FilaRealPanel({ eq }: { eq: EquipeReal }) {
           type="button"
           disabled={ocupado || naFila === 0}
           className={cn(BTN_OK, "ml-auto")}
-          onClick={() => {
+          onClick={async () => {
             if (
-              window.confirm(
+              await pedirConfirmacao(
                 "Processar a fila agora? Cada tarefa usa IA do próprio agente, dentro do teto diário e mensal dele, e não envia nada externo.",
               )
             ) {

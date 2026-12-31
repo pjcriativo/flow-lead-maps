@@ -44,6 +44,7 @@ import {
 } from "@/services/whatsapp";
 import { AlertTriangle, X, Activity, Inbox, Trash2 } from "lucide-react";
 import { ComoFunciona } from "./ComoFunciona";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const STATUS_UI: Record<string, { label: string; cls: string }> = {
   conectado: { label: "Conectado", cls: "bg-green-100 text-green-800 border-green-500/40" },
@@ -164,15 +165,16 @@ export function ChipsManager({ onMudou }: { onMudou?: () => void } = {}) {
   // Remove a sessão e arquiva a linha; o histórico permanece íntegro no servidor.
   const excluir = async (chip: WaChip) => {
     const nome = chip.numero ? `+${chip.numero}` : chip.nome;
-    if (!confirm(`Excluir o chip ${nome}? Esta ação não pode ser desfeita.`)) return;
+    if (!(await pedirConfirmacao(`Excluir o chip ${nome}? Esta ação não pode ser desfeita.`)))
+      return;
     setExcluindo(chip.id);
     try {
       let r = await excluirChip(chip.id, false);
       if (!r.ok && r.motivo === "pareado_precisa_confirmar") {
         if (
-          !confirm(
+          !(await pedirConfirmacao(
             `ATENÇÃO: ${nome} está pareado. Excluir DESCONECTA o WhatsApp deste número e você terá que parear de novo (ler o QR/código). Confirma?`,
-          )
+          ))
         )
           return;
         r = await excluirChip(chip.id, true);

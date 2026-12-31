@@ -48,6 +48,7 @@ import { z } from "zod";
 import { adminAcao } from "@/services/admin";
 import { atualizarPerfilUsuario, lerPerfilCompleto, uploadAvatarUsuario } from "@/services/perfil";
 import { IA_CENTRAL_HABILITADA } from "@/services/ia-catalogo";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 /* ─────────────────────────────── modelo ─────────────────────────────── */
 
@@ -282,7 +283,10 @@ function CampoCor({
           placeholder="ex.: 2563EB"
           className="min-w-0 flex-1 bg-transparent px-3.5 text-sm text-white outline-none placeholder:text-slate-500"
         />
-        <label className="relative w-14 shrink-0 cursor-pointer border-l border-[#232732]" style={{ backgroundColor: hex }}>
+        <label
+          className="relative w-14 shrink-0 cursor-pointer border-l border-[#232732]"
+          style={{ backgroundColor: hex }}
+        >
           <input
             type="color"
             value={hex}
@@ -742,9 +746,9 @@ function SecaoPoolApify({
 
   const simular = async (c: ChavePoolApify) => {
     if (
-      !confirm(
+      !(await pedirConfirmacao(
         `TESTE OPERACIONAL — Simular esgotamento da chave "${c.apelido}"?\n\nEla sai do rodízio como "esgotada" (sem gastar crédito) e o sistema mostra qual chave assume. Você pode reativá-la a qualquer momento.`,
-      )
+      ))
     ) {
       return;
     }
@@ -775,9 +779,9 @@ function SecaoPoolApify({
 
   const remover = async (c: ChavePoolApify) => {
     if (
-      !confirm(
+      !(await pedirConfirmacao(
         `Remover a chave "${c.apelido}" (••••••••${c.ultimos4}) do pool?\n\nEsta ação remove a credencial do rodízio imediatamente e não pode ser desfeita.`,
-      )
+      ))
     ) {
       return;
     }
@@ -798,9 +802,9 @@ function SecaoPoolApify({
     }
     if (
       novoApelido.toLowerCase() === editandoChave.apelido.toLowerCase() &&
-      !confirm(
+      !(await pedirConfirmacao(
         `Substituir o token da chave "${editandoChave.apelido}"?\n\nA nova chave será validada antes de substituir a anterior.`,
-      )
+      ))
     ) {
       return;
     }
@@ -865,9 +869,7 @@ function SecaoPoolApify({
       contasContadas.add(chaveConta);
 
       const uso =
-        typeof c.uso_mensal_usd === "number"
-          ? c.uso_mensal_usd
-          : Number(c.gasto_acumulado ?? 0);
+        typeof c.uso_mensal_usd === "number" ? c.uso_mensal_usd : Number(c.gasto_acumulado ?? 0);
       usoCicloTotal += Number.isFinite(uso) ? uso : 0;
 
       if (c.status === "ativa") {
@@ -1149,10 +1151,7 @@ function SecaoPoolApify({
                   const syncData = c.saldo_sincronizado_em || c.testada_em;
 
                   return (
-                    <tr
-                      key={c.id}
-                      className="transition-colors hover:bg-[#161820]/70"
-                    >
+                    <tr key={c.id} className="transition-colors hover:bg-[#161820]/70">
                       {/* 1. Identificação + Ordem */}
                       <td className="px-4 py-3 align-middle">
                         <div className="flex items-center gap-2.5">
@@ -1205,9 +1204,7 @@ function SecaoPoolApify({
                               </p>
                             )}
                             {c.teste_ok === false && c.teste_detalhe && !resultadoLinha[c.id] && (
-                              <p className="mt-1 text-[10px] text-red-400">
-                                {c.teste_detalhe}
-                              </p>
+                              <p className="mt-1 text-[10px] text-red-400">{c.teste_detalhe}</p>
                             )}
                           </div>
                         </div>
@@ -1443,7 +1440,8 @@ function SecaoPoolApify({
 
 function iconeIntegracao(nome: string) {
   const upper = nome.toUpperCase();
-  if (upper.includes("OPENAI") || upper.includes("ANTHROPIC") || upper.includes("GEMINI")) return Bot;
+  if (upper.includes("OPENAI") || upper.includes("ANTHROPIC") || upper.includes("GEMINI"))
+    return Bot;
   if (upper.includes("RESEND") || upper.includes("MAIL")) return Mail;
   if (upper.includes("META") || upper.includes("INSTAGRAM")) return Share2;
   return KeyRound;
@@ -1547,8 +1545,7 @@ function SecaoChaves({
         {chaves?.map((c) => {
           const Icone = iconeIntegracao(c.nome);
           const ehProvedorIa =
-            IA_CENTRAL_HABILITADA &&
-            (c.nome.includes("OPENAI") || c.nome.includes("ANTHROPIC"));
+            IA_CENTRAL_HABILITADA && (c.nome.includes("OPENAI") || c.nome.includes("ANTHROPIC"));
           return (
             <div key={c.nome} className="py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1702,9 +1699,10 @@ function AuditoriaAlteracoes({
         chave: a.apelido,
         usuario: "sistema / admin",
         dataIso: a.alterado_em,
-        resultado: a.acao.includes("esgot") || a.acao.includes("invalid")
-          ? ("aviso" as const)
-          : ("sucesso" as const),
+        resultado:
+          a.acao.includes("esgot") || a.acao.includes("invalid")
+            ? ("aviso" as const)
+            : ("sucesso" as const),
       })),
       ...cofreAuditoria.map((a) => ({
         operacao: "Chave alterada no cofre",
@@ -2583,10 +2581,7 @@ export function AdminConfiguracoes({
               onIrParaSociais={() => mudarSecao("sociais")}
             />
 
-            <AuditoriaAlteracoes
-              poolAuditoria={poolAuditoria}
-              cofreAuditoria={cofreAuditoria}
-            />
+            <AuditoriaAlteracoes poolAuditoria={poolAuditoria} cofreAuditoria={cofreAuditoria} />
           </div>
         )}
 
@@ -2681,8 +2676,8 @@ export function AdminConfiguracoes({
               <option value="pt-BR">Português (Brasil) — ativo</option>
             </CampoSelect>
             <div className="flex items-end pb-2 text-xs leading-snug text-slate-400">
-              Outros idiomas chegam junto com a infraestrutura de tradução (i18n) — hoje o produto
-              é 100% pt-BR.
+              Outros idiomas chegam junto com a infraestrutura de tradução (i18n) — hoje o produto é
+              100% pt-BR.
             </div>
           </CardSecao>
         )}
@@ -2753,14 +2748,14 @@ export function AdminConfiguracoes({
             </div>
             <div className="mt-4 space-y-3 text-xs leading-relaxed text-slate-300">
               <p>
-                <strong className="text-white">Pool de chaves Apify:</strong> quando uma chave atinge
-                o limite operacional ou esgota créditos durante uma busca, o servidor promove
+                <strong className="text-white">Pool de chaves Apify:</strong> quando uma chave
+                atinge o limite operacional ou esgota créditos durante uma busca, o servidor promove
                 automaticamente a próxima chave ativa na ordem configurada (#1, #2, …).
               </p>
               <p>
-                <strong className="text-white">Cofre cifrado (AES-256-GCM):</strong> todas as
-                chaves são gravadas exclusivamente no servidor. Após salvar, apenas os últimos 4
-                caracteres ficam visíveis na interface.
+                <strong className="text-white">Cofre cifrado (AES-256-GCM):</strong> todas as chaves
+                são gravadas exclusivamente no servidor. Após salvar, apenas os últimos 4 caracteres
+                ficam visíveis na interface.
               </p>
               <p>
                 <strong className="text-white">Simular esgotamento:</strong> marca a chave

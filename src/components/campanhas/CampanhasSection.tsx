@@ -64,6 +64,7 @@ import {
   reabrirCampanha,
 } from "@/services/campanhas";
 import { listarListas, type LeadListComStats } from "@/lib/lists-api";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const ESTADO_STYLE: Record<CampanhaLeadEstado, string> = {
   pendente: "bg-secondary text-muted-foreground",
@@ -141,7 +142,10 @@ export function CampanhasSection() {
   };
 
   const handleExcluir = async (c: Campanha) => {
-    if (!confirm(`Excluir a campanha "${c.nome}"? Esta ação não pode ser desfeita.`)) return;
+    if (
+      !(await pedirConfirmacao(`Excluir a campanha "${c.nome}"? Esta ação não pode ser desfeita.`))
+    )
+      return;
     const prev = campanhas;
     setCampanhas((p) => p.filter((x) => x.id !== c.id));
     try {
@@ -416,7 +420,13 @@ type Progresso = {
   semMotivo: number;
 };
 
-export function RevisaoEmLote({ campanha, onVoltar }: { campanha: Campanha; onVoltar: () => void }) {
+export function RevisaoEmLote({
+  campanha,
+  onVoltar,
+}: {
+  campanha: Campanha;
+  onVoltar: () => void;
+}) {
   const [view, setView] = useState<CampanhaLeadView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -560,7 +570,12 @@ export function RevisaoEmLote({ campanha, onVoltar }: { campanha: Campanha; onVo
 
   // Regenerar o site (custa IA): novo redesign + revincula ao lead da campanha.
   const regenerarSite = async (v: CampanhaLeadView) => {
-    if (!confirm(`Regenerar o site de "${v.lead_nome}"? Gera um novo redesign (custa IA).`)) return;
+    if (
+      !(await pedirConfirmacao(
+        `Regenerar o site de "${v.lead_nome}"? Gera um novo redesign (custa IA).`,
+      ))
+    )
+      return;
     setAcaoId(v.id);
     try {
       const r = await gerarRedesign(v.lead_id);
@@ -640,7 +655,9 @@ export function RevisaoEmLote({ campanha, onVoltar }: { campanha: Campanha; onVo
     const n = view.filter((v) => v.estado === "rascunho").length;
     if (n === 0 || aprovandoLote) return;
     if (
-      !confirm(`Aprovar e PUBLICAR os ${n} rascunhos? Cada um gera a URL pública e injeta o link.`)
+      !(await pedirConfirmacao(
+        `Aprovar e PUBLICAR os ${n} rascunhos? Cada um gera a URL pública e injeta o link.`,
+      ))
     )
       return;
     setAprovandoLote(true);
@@ -660,7 +677,7 @@ export function RevisaoEmLote({ campanha, onVoltar }: { campanha: Campanha; onVo
       (v) => v.estado === "aprovado" && v.proposta?.status === "aprovada",
     ).length;
     if (n === 0 || enviandoLote) return;
-    if (!confirm(`Enviar as ${n} propostas aprovadas agora?`)) return;
+    if (!(await pedirConfirmacao(`Enviar as ${n} propostas aprovadas agora?`))) return;
     setEnviandoLote(true);
     try {
       const r = await enviarAprovadasDaCampanha(campanha.id);
@@ -695,9 +712,9 @@ export function RevisaoEmLote({ campanha, onVoltar }: { campanha: Campanha; onVo
     if (
       !concluida &&
       pend > 0 &&
-      !confirm(
+      !(await pedirConfirmacao(
         `Concluir a campanha? ${pend} lead(s) pendente(s) ficam intactos (sem gerar/apagar) — dá para reabrir depois.`,
-      )
+      ))
     )
       return;
     setConcluindo(true);

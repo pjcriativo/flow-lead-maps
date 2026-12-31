@@ -111,14 +111,14 @@ test("a interface nunca chama RPC do runtime (fila, passos, ferramentas, delega�
 
 test("processar a fila é MANUAL: confirmação, botão desabilitado sem fila e Edge dedicada", () => {
   assert.match(svc, /functions\.invoke\("agent-worker"/);
-  assert.match(ui, /window\.confirm\(\s*"Processar a fila agora\?/);
+  assert.match(ui, /await pedirConfirmacao\(\s*"Processar a fila agora\?/);
   assert.match(ui, /disabled=\{ocupado \|\| naFila === 0\}/);
   assert.match(ui, /processarFila\(e!\.orgId, 2\)/);
   assert.doesNotMatch(ui + svc, /setInterval|setTimeout\(\s*\(\)\s*=>\s*void processar|cron/i);
 });
 
 test("criar equipe pede confirmação e gera agentes INATIVOS; ativar/pausar usam a RPC de estado", () => {
-  assert.match(ui, /window\.confirm\( ?`Criar \$\{faltam\.length\} agente\(s\) INATIVOS/);
+  assert.match(ui, /await pedirConfirmacao\( ?`Criar \$\{faltam\.length\} agente\(s\) INATIVOS/);
   assert.match(ui, /definirEstadoCeo\(a\.id, "ativo"\)/);
   assert.match(ui, /definirEstadoCeo\(a\.id, "pausado"\)/);
   assert.match(svc, /rpc<number>\("agent_criar_equipe"/);

@@ -47,6 +47,7 @@ import { WaRelatorios } from "./WaRelatorios";
 import { FluxosWhatsApp } from "@/components/prospeccao/FluxosWhatsApp";
 import { SaudeDosNumeros } from "@/components/prospeccao/SaudeDosNumeros";
 import { carregarPainel, type Painel } from "@/services/prospeccao";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 export type AbaWhatsApp =
   "painel" | "conversas" | "campanhas" | "automacao" | "scripts" | "numeros" | "relatorios";
@@ -405,7 +406,11 @@ function LimparHistorico() {
   const [limpando, setLimpando] = useState(false);
 
   const limpar = async () => {
-    if (!confirm("Tem certeza que deseja apagar o histórico de mensagens desta organização?"))
+    if (
+      !(await pedirConfirmacao(
+        "Tem certeza que deseja apagar o histórico de mensagens desta organização?",
+      ))
+    )
       return;
     setLimpando(true);
     try {

@@ -40,6 +40,7 @@ import {
   paginar,
   PAGE_SIZE,
 } from "./leads-shared";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 export function MinhasListasSection({
   onOpenRedesign,
@@ -102,7 +103,12 @@ export function MinhasListasSection({
       );
       return;
     }
-    if (!confirm(`Excluir a lista vazia "${l.name}"? Esta ação não pode ser desfeita.`)) return;
+    if (
+      !(await pedirConfirmacao(
+        `Excluir a lista vazia "${l.name}"? Esta ação não pode ser desfeita.`,
+      ))
+    )
+      return;
     const prev = listas;
     setListas((p) => p.filter((x) => x.id !== l.id));
     try {

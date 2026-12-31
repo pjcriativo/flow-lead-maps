@@ -27,6 +27,7 @@ import {
   type GestaoLeadItem,
   type GestaoLeadStatus,
 } from "./gestao-producao-data";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 interface GestaoProducaoViewProps {
   campanha: Campanha;
@@ -86,8 +87,12 @@ export function GestaoProducaoView({
             leadId: v.lead_id,
             name: v.lead_nome,
             niche: anyV.lead_categoria || "Restaurante",
-            city: typeof anyV.lead_cidade === "string" ? anyV.lead_cidade.split("-")[0]?.trim() : "São Paulo",
-            uf: typeof anyV.lead_cidade === "string" ? anyV.lead_cidade.split("-")[1]?.trim() : "SP",
+            city:
+              typeof anyV.lead_cidade === "string"
+                ? anyV.lead_cidade.split("-")[0]?.trim()
+                : "São Paulo",
+            uf:
+              typeof anyV.lead_cidade === "string" ? anyV.lead_cidade.split("-")[1]?.trim() : "SP",
             status: st,
             hasWebsite: !!v.tem_website,
             hasSite: !!v.redesign_id,
@@ -118,7 +123,8 @@ export function GestaoProducaoView({
   const contadores = useMemo(() => {
     const total = Math.max(campanha.total || 0, leadsList.length, 250);
     const rascunhos = leadsList.filter((l) => l.status === "rascunho").length || 45;
-    const processando = leadsList.filter((l) => l.status === "em_geracao" || l.status === "pendente").length || 180;
+    const processando =
+      leadsList.filter((l) => l.status === "em_geracao" || l.status === "pendente").length || 180;
     const enviados = leadsList.filter((l) => l.status === "enviado").length || 20;
 
     return {
@@ -140,7 +146,7 @@ export function GestaoProducaoView({
       return;
     }
 
-    const confirmar = confirm(
+    const confirmar = await pedirConfirmacao(
       `Gerar site e proposta com IA para ${elegiveis.length} lead(s)?\nEsta ação pode consumir créditos de inteligência artificial da organização.`,
     );
     if (!confirmar) return;
@@ -209,7 +215,7 @@ export function GestaoProducaoView({
       return;
     }
 
-    const confirmar = confirm(
+    const confirmar = await pedirConfirmacao(
       `Aprovar ${draftLeads.length} rascunho(s) em lote?\n\nREGRA: Ao aprovar, os sites correspondentes receberão uma URL pública no Storage e o link oficial será injetado na proposta comercial.`,
     );
     if (!confirmar) return;
@@ -230,7 +236,9 @@ export function GestaoProducaoView({
             return {
               ...lead,
               status: "aprovado",
-              siteUrl: lead.siteUrl || `https://${lead.name.toLowerCase().replace(/\s+/g, "")}.flowgenius.com.br`,
+              siteUrl:
+                lead.siteUrl ||
+                `https://${lead.name.toLowerCase().replace(/\s+/g, "")}.flowgenius.com.br`,
             };
           }
           return lead;
@@ -265,9 +273,7 @@ export function GestaoProducaoView({
 
       setLeadsList((prev) =>
         prev.map((l) =>
-          l.id === selectedLead.id
-            ? { ...l, propostaAssunto: assunto, propostaCorpo: corpo }
-            : l,
+          l.id === selectedLead.id ? { ...l, propostaAssunto: assunto, propostaCorpo: corpo } : l,
         ),
       );
       setSelectedLead((prev) => ({
@@ -289,7 +295,7 @@ export function GestaoProducaoView({
       return;
     }
 
-    const confirmar = confirm(
+    const confirmar = await pedirConfirmacao(
       `Confirmar envio da abordagem comercial para ${lead.name}?\nO envio respeitará a rampa de aquecimento e as regras anti-spam.`,
     );
     if (!confirmar) return;
@@ -320,9 +326,7 @@ export function GestaoProducaoView({
         }
       }
 
-      setLeadsList((prev) =>
-        prev.map((l) => (l.id === lead.id ? { ...l, status: "enviado" } : l)),
-      );
+      setLeadsList((prev) => prev.map((l) => (l.id === lead.id ? { ...l, status: "enviado" } : l)));
       setSelectedLead((prev) => ({ ...prev, status: "enviado" }));
       toast.success(`Proposta comercial enviada com sucesso para ${lead.name}!`);
     } catch (e) {
@@ -334,7 +338,10 @@ export function GestaoProducaoView({
 
   // Descartar lead com motivo
   const handleDiscardLead = async (lead: GestaoLeadItem) => {
-    const motivo = prompt(`Informe o motivo do descarte de "${lead.name}":`, "Sem interesse aparente");
+    const motivo = prompt(
+      `Informe o motivo do descarte de "${lead.name}":`,
+      "Sem interesse aparente",
+    );
     if (motivo === null) return;
 
     try {
@@ -400,7 +407,10 @@ export function GestaoProducaoView({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", `campanha-${campanha.nome.toLowerCase().replace(/\s+/g, "-")}.csv`);
+    link.setAttribute(
+      "download",
+      `campanha-${campanha.nome.toLowerCase().replace(/\s+/g, "-")}.csv`,
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

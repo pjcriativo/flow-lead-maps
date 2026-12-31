@@ -1746,7 +1746,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
 
                 {/* Badge de Variação (+5%) */}
                 <div className="mt-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                  {saude?.variacao ?? "+5%"}
+                  {saude?.variacao ?? "…"}
                 </div>
               </div>
 
@@ -1760,7 +1760,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                   <div className="flex items-center gap-3">
                     <span className="font-bold text-white">{saude ? saude.conectados : "…"}</span>
                     <span className="w-8 text-right text-home-muted">
-                      {saude?.conectadosPct ?? 0}%
+                      {saude ? `${saude.conectadosPct}%` : "…"}
                     </span>
                   </div>
                 </div>
@@ -1775,7 +1775,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                       {saude ? saude.desconectados : "…"}
                     </span>
                     <span className="w-8 text-right text-rose-400 font-medium">
-                      {saude?.desconectadosPct ?? 0}%
+                      {saude ? `${saude.desconectadosPct}%` : "…"}
                     </span>
                   </div>
                 </div>
@@ -1788,7 +1788,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                   <div className="flex items-center gap-3">
                     <span className="font-bold text-white">{saude ? saude.emReconexao : "…"}</span>
                     <span className="w-8 text-right text-home-muted">
-                      {saude?.emReconexaoPct ?? 0}%
+                      {saude ? `${saude.emReconexaoPct}%` : "…"}
                     </span>
                   </div>
                 </div>
@@ -1800,7 +1800,9 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-bold text-white">{saude ? saude.erro : "…"}</span>
-                    <span className="w-8 text-right text-home-muted">{saude?.erroPct ?? 0}%</span>
+                    <span className="w-8 text-right text-home-muted">
+                      {saude ? `${saude.erroPct}%` : "…"}
+                    </span>
                   </div>
                 </div>
               </div>

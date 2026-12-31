@@ -32,6 +32,7 @@ import {
   ErroCeo,
 } from "@/services/agente-ceo-admin";
 import type { CeoReal } from "./useCeoReal";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const TOM: Record<TomEstado, string> = {
   ok: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
@@ -143,9 +144,9 @@ function AcoesEstado({ ceo, onConfigurar }: { ceo: CeoReal; onConfigurar?: () =>
           <button
             type="button"
             disabled={ocupado}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
+                await pedirConfirmacao(
                   "Ligar o kill-switch cancela as tarefas na fila e bloqueia o CEO. Continuar?",
                 )
               ) {

@@ -8,6 +8,7 @@ import { Plus, Pencil, Trash2, Loader2, Search, ChevronRight, Tag } from "lucide
 import { toast } from "sonner";
 import { adminAcao, type Plano } from "@/services/admin";
 import { cn } from "@/lib/utils";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 const brl = (v: number) =>
   v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -104,7 +105,7 @@ export function AdminPlanos({ planos, onMudou }: { planos: Plano[]; onMudou: () 
   };
 
   const excluir = async (p: Plano) => {
-    if (!confirm(`Excluir o plano "${p.nome}"?`)) return;
+    if (!(await pedirConfirmacao(`Excluir o plano "${p.nome}"?`))) return;
     try {
       const r = await adminAcao("plano_delete", { id: p.id });
       if (!r.ok)

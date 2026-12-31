@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CaptureFilter } from "@/lib/google-maps-capture";
+import { pedirConfirmacao } from "@/components/ui/confirmacao";
 
 interface GoogleMapsRunningConfigCardProps {
   nicho: string;
@@ -39,9 +40,9 @@ export function GoogleMapsRunningConfigCard({
   running,
   onEditarConfiguracao,
 }: GoogleMapsRunningConfigCardProps) {
-  const handleVoltar = () => {
+  const handleVoltar = async () => {
     if (running) {
-      const ok = window.confirm(
+      const ok = await pedirConfirmacao(
         "A prospecção está em andamento. Deseja realmente voltar para a tela de configuração?",
       );
       if (!ok) return;
