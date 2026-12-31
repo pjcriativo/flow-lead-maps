@@ -110,6 +110,10 @@ export function WaPainel({
   const stats = dados?.stats;
   const numAtivos = dados?.chips?.filter((c) => c.operational_health === "healthy").length ?? 0;
   const numConfigurados = dados?.chips?.length ?? 0;
+  const finaisAtivos = (dados?.chips ?? [])
+    .filter((c) => c.operational_health === "healthy")
+    .map((c) => String(c.numero ?? "").slice(-4))
+    .join(", ");
   const leadsWhatsapp = (stats?.leadsComWhatsapp ?? 0).toLocaleString("pt-BR");
   const campanhasEnviadas = stats?.campanhasEnviadas ?? 0;
   const conversasAtivas = dados?.conversas?.length ?? 0;
@@ -155,7 +159,13 @@ export function WaPainel({
             </div>
             <div className="text-xs font-semibold text-white/95">Números ativos</div>
             <div className="text-[11px] text-home-muted truncate">
-              {dados ? <>de {numConfigurados} configurados</> : "carregando"}
+              {dados ? (
+                <>
+                  {finaisAtivos ? `final ${finaisAtivos} · ` : ""}de {numConfigurados} configurados
+                </>
+              ) : (
+                "carregando"
+              )}
             </div>
           </div>
         </div>

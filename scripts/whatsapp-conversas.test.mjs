@@ -54,7 +54,7 @@ test("2. Busca: permite pesquisar em tempo real por nome, telefone, empresa e me
 
 // 3. Filtros
 test("3. Filtros: tabs de status [Todas, Não lidas, Em atendimento] e filtro por etiqueta", () => {
-  assert.match(waConversas, /Todas \(\{contatos\.length\}\)/);
+  assert.match(waConversas, /Todas \(\{atuais\.length\}\)/);
   assert.match(waConversas, /Não lidas \(\{/);
   assert.match(waConversas, /Em atendimento\s*\(\s*\{/);
   assert.match(waConversas, /filtroTag/);

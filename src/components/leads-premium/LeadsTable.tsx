@@ -9,6 +9,7 @@ import {
   Loader2,
   MessageSquare,
   RefreshCw,
+  Trash2,
   UserPlus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,10 @@ interface LeadsTableProps {
   onAddSelectedToList: () => void;
   onSendMessageSelected?: () => void;
   onExportSelected: () => void;
+  onDeleteSelected: () => void;
+  /** Marca todos os leads dos filtros atuais, de todas as páginas. */
+  onSelectAllFiltered: () => void;
+  bulkBusy: boolean;
   onRowAction: (action: LeadMenuAction, lead: LeadItem) => void;
   canDelete: boolean;
   className?: string;
@@ -77,6 +82,9 @@ export function LeadsTable({
   onAddSelectedToList,
   onSendMessageSelected,
   onExportSelected,
+  onDeleteSelected,
+  onSelectAllFiltered,
+  bulkBusy,
   onRowAction,
   canDelete,
   className,
@@ -260,6 +268,33 @@ export function LeadsTable({
             onClick={onExportSelected}
             icon={<Download className="size-3 text-home-muted" />}
           />
+          {canDelete ? (
+            <BulkButton
+              label={hasSelection ? `Excluir (${selectedIds.size})` : "Excluir"}
+              disabled={!hasSelection || bulkBusy}
+              onClick={onDeleteSelected}
+              icon={<Trash2 className="size-3 text-red-400" />}
+            />
+          ) : null}
+          {hasSelection && total > selectedIds.size ? (
+            <button
+              type="button"
+              onClick={onSelectAllFiltered}
+              disabled={bulkBusy}
+              className="text-[11px] font-semibold text-home-orange hover:underline disabled:opacity-40"
+            >
+              Selecionar todos os {total}
+            </button>
+          ) : null}
+          {hasSelection ? (
+            <button
+              type="button"
+              onClick={() => onSelectionChange(new Set())}
+              className="text-[11px] text-home-muted hover:text-white"
+            >
+              Limpar seleção
+            </button>
+          ) : null}
           {selectedOnPage > 0 && selectedOnPage < leads.length ? (
             <span className="text-[10px]">{selectedOnPage} nesta página</span>
           ) : null}

@@ -35,6 +35,7 @@ import {
 import { EVENTO_ABRIR_CONVERSA } from "@/lib/abrir-conversa";
 import { AutomacaoSection } from "@/components/automacao/AutomacaoSection";
 import { ChipsManager } from "./ChipsManager";
+import { PapelDosNumeros } from "./PapelDosNumeros";
 import { WaCampanhas } from "./WaCampanhas";
 import { WaPainel } from "./WaPainel";
 import { WaConversas } from "./WaConversas";
@@ -266,7 +267,8 @@ export function WhatsAppSection({ initialTab = "conversas" }: WhatsAppSectionPro
       </div>
 
       {/* CONTEÚDO DAS ABAS */}
-      <div className="mt-4">
+      <div className="mt-4 space-y-4">
+        {(aba === "painel" || aba === "campanhas" || aba === "numeros") && <PapelDosNumeros />}
         {aba === "painel" && (
           <WaPainel
             onIrParaNumeros={() => setAba("numeros")}

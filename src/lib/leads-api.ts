@@ -1,5 +1,6 @@
 // Cliente do front para a Fase 1: busca (streaming) + gestão de leads.
 // A chave da Google Places NUNCA passa por aqui — fica no secret da Edge Function.
+import { emLotes } from "@/lib/wa-visao";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { toGoogleMapsPublicErrorMessage, type CaptureFilter } from "@/lib/google-maps-capture";
@@ -408,14 +409,18 @@ export async function fetchLeadById(id: string): Promise<Lead> {
 }
 
 export async function fetchLeadsByIds(ids: string[]): Promise<Lead[]> {
-  if (!ids.length) return [];
-  const { data, error } = await supabase
-    .from("leads")
-    .select("*")
-    .in("id", ids)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return data ?? [];
+  const leads: Lead[] = [];
+  // Em lotes: centenas de ids de uma vez estouram o tamanho da URL.
+  for (const lote of emLotes(ids, 100)) {
+    const { data, error } = await supabase
+      .from("leads")
+      .select("*")
+      .in("id", lote)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    leads.push(...(data ?? []));
+  }
+  return leads;
 }
 
 /** Atualiza o status (usado pelo Kanban ao arrastar). */
@@ -471,10 +476,17 @@ export async function deleteLead(id: string): Promise<void> {
 }
 
 /** Ações em MASSA (seleção em Meus Leads). RLS garante que só toca os leads do dono. */
-export async function deleteLeads(ids: string[]): Promise<void> {
-  if (!ids.length) return;
-  const { error } = await supabase.from("leads").delete().in("id", ids);
-  if (error) throw error;
+export async function deleteLeads(ids: string[]): Promise<number> {
+  let excluidos = 0;
+  for (const lote of emLotes(ids, 100)) {
+    const { data, error } = await supabase.from("leads").delete().in("id", lote).select("id");
+    if (error) {
+      if (!excluidos) throw error;
+      throw new Error(`${excluidos} lead(s) excluído(s); o restante falhou: ${error.message}`);
+    }
+    excluidos += data?.length ?? 0;
+  }
+  return excluidos;
 }
 
 export async function updateLeadsStatus(ids: string[], status: string): Promise<void> {

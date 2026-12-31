@@ -100,7 +100,8 @@ type FiltroConversa =
   | "nao_lidas"
   | "em_atendimento"
   | "aguardando"
-  | "concluidas";
+  | "concluidas"
+  | "arquivadas";
 export type StatusComercial =
   "Lead" | "Em qualificação" | "Proposta" | "Negociação" | "Cliente" | "Perdido";
 // Mesmos nomes e mesmo mapa do quadro do Pipeline (pipeline-premium-data.ts).
@@ -515,7 +516,7 @@ export function WaConversas() {
           }),
           naoLidas: conversation.nao_lidas,
           statusAtendimento:
-            conversation.status === "archived"
+            conversation.status === "archived" || conversation.instancia?.arquivada
               ? "arquivada"
               : conversation.status === "completed"
                 ? "concluida"
@@ -1265,8 +1266,11 @@ export function WaConversas() {
   );
 
   // Filtragem da Lista de Conversas
+  const atuais = contatos.filter((c) => c.statusAtendimento !== "arquivada");
   const contatosFiltrados = useMemo(() => {
     return contatos.filter((c) => {
+      // Histórico arquivado só aparece na aba própria.
+      if ((c.statusAtendimento === "arquivada") !== (tabFiltro === "arquivadas")) return false;
       // Filtro de Tabs
       if (tabFiltro === "nao_lidas" && c.naoLidas === 0) return false;
       if (tabFiltro === "em_atendimento" && c.statusAtendimento !== "em_atendimento") return false;
@@ -1309,7 +1313,7 @@ export function WaConversas() {
           </div>
           <div className="min-w-0">
             <div className="text-xl font-bold tracking-tight text-white">
-              {kpis.conversasAtivas}
+              {total(kpis.conversasAtivas)}
             </div>
             <div className="truncate text-xs font-medium text-home-muted">Conversas ativas</div>
           </div>
@@ -1321,7 +1325,7 @@ export function WaConversas() {
             <CircleDot className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xl font-bold tracking-tight text-white">{kpis.naoLidas}</div>
+            <div className="text-xl font-bold tracking-tight text-white">{total(kpis.naoLidas)}</div>
             <div className="truncate text-xs font-medium text-home-muted">Não lidas</div>
           </div>
         </div>
@@ -1333,7 +1337,7 @@ export function WaConversas() {
           </div>
           <div className="min-w-0">
             <div className="text-xl font-bold tracking-tight text-white">
-              {kpis.aguardandoResposta}
+              {total(kpis.aguardandoResposta)}
             </div>
             <div className="truncate text-xs font-medium text-home-muted">Aguardando resposta</div>
           </div>
@@ -1345,7 +1349,7 @@ export function WaConversas() {
             <UserCheck className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xl font-bold tracking-tight text-white">{kpis.emAtendimento}</div>
+            <div className="text-xl font-bold tracking-tight text-white">{total(kpis.emAtendimento)}</div>
             <div className="truncate text-xs font-medium text-home-muted">Em atendimento</div>
           </div>
         </div>
@@ -1356,7 +1360,7 @@ export function WaConversas() {
             <UserPlus className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xl font-bold tracking-tight text-white">{kpis.novosContatos}</div>
+            <div className="text-xl font-bold tracking-tight text-white">{total(kpis.novosContatos)}</div>
             <div className="truncate text-xs font-medium text-home-muted">Novos contatos</div>
           </div>
         </div>
@@ -1368,7 +1372,7 @@ export function WaConversas() {
           </div>
           <div className="min-w-0">
             <div className="text-xl font-bold tracking-tight text-white">
-              {kpis.fechamentosHoje}
+              {total(kpis.fechamentosHoje)}
             </div>
             <div className="truncate text-xs font-medium text-home-muted">Fechamentos hoje</div>
           </div>
@@ -1478,7 +1482,7 @@ export function WaConversas() {
                     : "border border-transparent bg-[#111723] text-home-muted hover:text-white",
                 )}
               >
-                {listaCarregada ? <>Todas ({contatos.length})</> : "Todas (…)"}
+                {listaCarregada ? <>Todas ({atuais.length})</> : "Todas (…)"}
               </button>
               <button
                 type="button"
@@ -1490,7 +1494,7 @@ export function WaConversas() {
                     : "border border-transparent bg-[#111723] text-home-muted hover:text-white",
                 )}
               >
-                Não lidas ({total(contatos.filter((c) => c.naoLidas > 0).length)})
+                Não lidas ({total(atuais.filter((c) => c.naoLidas > 0).length)})
               </button>
               <button
                 type="button"
@@ -1503,25 +1507,29 @@ export function WaConversas() {
                 )}
               >
                 Em atendimento (
-                {total(contatos.filter((c) => c.statusAtendimento === "em_atendimento").length)})
+                {total(atuais.filter((c) => c.statusAtendimento === "em_atendimento").length)})
               </button>
               {(
                 [
                   [
                     "minhas",
-                    `Minhas (${total(contatos.filter((c) => c.assignedTo === usuarioAtualId).length)})`,
+                    `Minhas (${total(atuais.filter((c) => c.assignedTo === usuarioAtualId).length)})`,
                   ],
                   [
                     "nao_atribuidas",
-                    `Não atribuídas (${total(contatos.filter((c) => !c.assignedTo).length)})`,
+                    `Não atribuídas (${total(atuais.filter((c) => !c.assignedTo).length)})`,
                   ],
                   [
                     "aguardando",
-                    `Aguardando (${total(contatos.filter((c) => c.statusAtendimento === "aguardando").length)})`,
+                    `Aguardando (${total(atuais.filter((c) => c.statusAtendimento === "aguardando").length)})`,
+                  ],
+                  [
+                    "arquivadas",
+                    `Arquivadas (${total(contatos.length - atuais.length)})`,
                   ],
                   [
                     "concluidas",
-                    `Concluídas (${total(contatos.filter((c) => c.statusAtendimento === "concluida").length)})`,
+                    `Concluídas (${total(atuais.filter((c) => c.statusAtendimento === "concluida").length)})`,
                   ],
                 ] as Array<[FiltroConversa, string]>
               ).map(([filter, label]) => (

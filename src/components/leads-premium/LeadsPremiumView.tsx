@@ -12,6 +12,7 @@ import { DashboardHeader } from "@/components/home-premium/DashboardHeader";
 import {
   createLead,
   deleteLead,
+  deleteLeads,
   fetchAllLeadsForExport,
   fetchLeadById,
   fetchLeadsByIds,
@@ -69,6 +70,11 @@ export function LeadsPremiumView({
   const [exporting, setExporting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [bulkMessageOpen, setBulkMessageOpen] = useState(false);
+
+  const [bulkBusy, setBulkBusy] = useState(false);
+  // Mudou o filtro, a seleção zera: ninguém exclui lead que não está mais vendo.
+  const chaveDosFiltros = JSON.stringify(leadsState.filters);
+  useEffect(() => setSelectedIds(new Set()), [chaveDosFiltros]);
 
   const focusedLeadQuery = useQuery({
     queryKey: ["premium-leads", "detail", focusLeadId] as const,
@@ -206,6 +212,46 @@ export function LeadsPremiumView({
       await deleteMutation.mutateAsync(selectedLead.id);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Falha ao excluir o lead.");
+    }
+  };
+
+  const selectAllFiltered = async () => {
+    setBulkBusy(true);
+    try {
+      const records = await fetchAllLeadsForExport(
+        leadsState.filters,
+        leadsState.sortBy,
+        leadsState.sortDirection,
+      );
+      setSelectedIds(new Set(records.map((record) => record.id)));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao selecionar todos.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const deleteSelected = async () => {
+    const ids = [...selectedIds];
+    if (!ids.length || !leadsState.context?.canDelete) return;
+    const aviso = `Excluir ${ids.length} lead(s)? O histórico de envios deles também é apagado e quem pediu para não receber deixa de constar como descadastrado. Não dá para desfazer.`;
+    if (!window.confirm(aviso)) return;
+    setBulkBusy(true);
+    try {
+      const excluidos = await deleteLeads(ids);
+      if (excluidos < ids.length) {
+        toast.warning(
+          `${excluidos} de ${ids.length} lead(s) excluído(s). Os demais não foram autorizados.`,
+        );
+      } else toast.success(`${excluidos} lead(s) excluído(s).`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao excluir os leads.");
+    } finally {
+      setSelectedIds(new Set());
+      setSelectedLead(null);
+      leadsState.setPage(1);
+      await leadsState.refresh();
+      setBulkBusy(false);
     }
   };
 
@@ -430,6 +476,9 @@ export function LeadsPremiumView({
               }}
               onSendMessageSelected={() => setBulkMessageOpen(true)}
               onExportSelected={() => void exportSelected()}
+              onDeleteSelected={() => void deleteSelected()}
+              onSelectAllFiltered={() => void selectAllFiltered()}
+              bulkBusy={bulkBusy}
               onRowAction={handleRowAction}
               canDelete={Boolean(leadsState.context?.canDelete)}
             />

@@ -146,6 +146,8 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
   const [modalTodosChips, setModalTodosChips] = useState(false);
 
   // Carregar dados reais do Supabase
+  // Antes da primeira resposta do servidor não se mostra zero como se fosse fato.
+  const [kpisCarregados, setKpisCarregados] = useState(false);
   const carregarDadosReais = useCallback(async () => {
     try {
       const context = await getActiveOrganizationContext();
@@ -172,6 +174,7 @@ export function WaCampanhas({ onConectar }: { onConectar?: () => void } = {}) {
           taxaLeads: 0,
           vendasAtribuidas: 0,
         });
+        setKpisCarregados(true);
       }
 
       if (listasDb.status === "fulfilled" && listasDb.value.data) {
@@ -597,7 +600,9 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
             <MessageSquare className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xl font-bold tracking-tight text-white">{kpis.totalCampanhas}</div>
+            <div className="text-xl font-bold tracking-tight text-white">
+              {kpisCarregados ? kpis.totalCampanhas : "…"}
+            </div>
             <div className="truncate text-xs font-medium text-home-muted">Campanhas</div>
           </div>
         </div>
@@ -609,9 +614,11 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
           </div>
           <div className="min-w-0">
             <div className="text-xl font-bold tracking-tight text-white">
-              {kpis.mensagensEnviadas.toLocaleString("pt-BR")}
+              {kpisCarregados ? kpis.mensagensEnviadas.toLocaleString("pt-BR") : "…"}
             </div>
-            <div className="truncate text-xs font-medium text-home-muted">Mensagens enviadas</div>
+            <div className="truncate text-xs font-medium text-home-muted">
+              Enviadas (desde o início)
+            </div>
           </div>
         </div>
 
@@ -623,10 +630,10 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
           <div className="min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-xl font-bold tracking-tight text-white">
-                {kpis.entregues.toLocaleString("pt-BR")}
+                {kpisCarregados ? kpis.entregues.toLocaleString("pt-BR") : "…"}
               </span>
               <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[10px] font-bold text-emerald-400">
-                {kpis.taxaEntrega}%
+                {kpisCarregados ? `${kpis.taxaEntrega}%` : ""}
               </span>
             </div>
             <div className="truncate text-xs font-medium text-home-muted">Entregues</div>
@@ -641,10 +648,10 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
           <div className="min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-xl font-bold tracking-tight text-white">
-                {kpis.respostas.toLocaleString("pt-BR")}
+                {kpisCarregados ? kpis.respostas.toLocaleString("pt-BR") : "…"}
               </span>
               <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[10px] font-bold text-emerald-400">
-                {kpis.taxaResposta}%
+                {kpisCarregados ? `${kpis.taxaResposta}%` : ""}
               </span>
             </div>
             <div className="truncate text-xs font-medium text-home-muted">Respostas</div>
@@ -659,10 +666,10 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
           <div className="min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-xl font-bold tracking-tight text-white">
-                {kpis.leadsGerados}
+                {kpisCarregados ? kpis.leadsGerados : "…"}
               </span>
               <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[10px] font-bold text-emerald-400">
-                {kpis.taxaLeads}%
+                {kpisCarregados ? `${kpis.taxaLeads}%` : ""}
               </span>
             </div>
             <div className="truncate text-xs font-medium text-home-muted">Leads gerados</div>
@@ -1515,7 +1522,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
               </div>
               <div className="flex items-baseline gap-1">
                 <span className="text-sm font-bold text-white">
-                  {kpis.mensagensEnviadas.toLocaleString("pt-BR")}
+                  {kpisCarregados ? kpis.mensagensEnviadas.toLocaleString("pt-BR") : "…"}
                 </span>
               </div>
             </div>
@@ -1527,7 +1534,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
               </div>
               <div className="flex items-baseline gap-1">
                 <span className="text-sm font-bold text-white">
-                  {kpis.taxaEntrega.toLocaleString("pt-BR")}%
+                  {kpisCarregados ? `${kpis.taxaEntrega.toLocaleString("pt-BR")}%` : "…"}
                 </span>
               </div>
             </div>
@@ -1539,7 +1546,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
               </div>
               <div className="flex items-baseline gap-1">
                 <span className="text-sm font-bold text-white">
-                  {kpis.taxaResposta.toLocaleString("pt-BR")}%
+                  {kpisCarregados ? `${kpis.taxaResposta.toLocaleString("pt-BR")}%` : "…"}
                 </span>
               </div>
             </div>
@@ -1713,7 +1720,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                   <AjudaTip id="campanhas-numeros" />
                 </span>
                 <p className="text-[11px] text-home-muted">
-                  Distribuição de envios entre seus chips ·{" "}
+                  Distribuição de envios entre seus chips, desde o início ·{" "}
                   <span className="text-emerald-400 font-semibold">
                     {
                       chipsRaw.filter(
@@ -1721,7 +1728,7 @@ As mensagens serão enviadas pelos seus números para os leads com consentimento
                           c.funcao === "disparo" && c.status === "conectado" && Boolean(c.numero),
                       ).length
                     }{" "}
-                    chip(s) no rodízio
+                    chip(s) disponíveis para campanhas
                   </span>
                 </p>
               </div>

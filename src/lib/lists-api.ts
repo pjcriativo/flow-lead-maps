@@ -2,6 +2,7 @@
 // leads daquela busca vinculados por list_id. Grava SEMPRE com o user_id do usuário
 // logado (auth.uid()) — mesmo critério do RLS que a listagem usa, então o que é
 // gravado é exatamente o que é lido de volta.
+import { emLotes } from "@/lib/wa-visao";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import type { Lead } from "@/lib/leads-api";
@@ -97,7 +98,11 @@ export async function listarListas(): Promise<LeadListComStats[]> {
 
   // Fetch lists and leads for the current organization only
   const [{ data: listas, error: e1 }, { data: leads, error: e2 }] = await Promise.all([
-    supabase.from("lead_lists").select("*").eq("org_id", context.orgId).order("created_at", { ascending: false }),
+    supabase
+      .from("lead_lists")
+      .select("*")
+      .eq("org_id", context.orgId)
+      .order("created_at", { ascending: false }),
     supabase.from("leads").select("list_id, status, score_breakdown").eq("org_id", context.orgId),
   ]);
   if (e1) throw e1;
@@ -149,8 +154,10 @@ export async function renomearLista(id: string, name: string): Promise<void> {
  * lead que já estava em outra lista é MOVIDO — não fica em duas. */
 export async function adicionarLeadsALista(listId: string, leadIds: string[]): Promise<void> {
   if (!leadIds.length) return;
-  const { error } = await supabase.from("leads").update({ list_id: listId }).in("id", leadIds);
-  if (error) throw error;
+  for (const lote of emLotes(leadIds, 100)) {
+    const { error } = await supabase.from("leads").update({ list_id: listId }).in("id", lote);
+    if (error) throw error;
+  }
 }
 
 /** Cria uma lista NOVA a partir de leads selecionados. Deriva nicho/cidade/uf do 1º lead só

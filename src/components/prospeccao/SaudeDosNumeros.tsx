@@ -60,8 +60,8 @@ export function SaudeDosNumeros({ chips, alertas }: { chips: SaudeChip[]; alerta
       {!chips.length && <p className="mt-2 text-xs text-home-muted">Nenhum número conectado.</p>}
       <p className="mt-3 text-[11px] text-home-muted">
         Celular de alerta do vendedor:{" "}
-        {alertas.length ? alertas.map((a) => `final ${a}`).join(", ") : "nenhum cadastrado"}. Ele
-        recebe aviso com link interno, nunca o número do contato.
+        {alertas.length ? alertas.map((a) => `final ${a}`).join(", ") : "nenhum cadastrado"}. O aviso
+        leva o link para abrir a conversa no sistema. O telefone do lead não vai no aviso.
       </p>
     </section>
   );

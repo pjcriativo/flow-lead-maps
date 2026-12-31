@@ -1,6 +1,8 @@
 // Camada de serviço — WhatsApp (Fase 2, peça 1: PROVA DE CONEXÃO). Fala com as
 // Edge Functions wa-connect / wa-send-test (que falam com a Evolution GO). As
 // chaves da Evolution ficam só no secret do servidor — nunca aqui no cliente.
+import { alertasVigentes, conversaArquivada, STATUS_ENVIADO } from "@/lib/wa-visao";
+import { dataBrasilia, instanteBrasilia } from "@/lib/prospeccao";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemDaEdge } from "@/lib/edge-error";
 import {
@@ -618,11 +620,16 @@ export async function obterDadosNumerosWa(signal?: AbortSignal): Promise<{
     const [rawChips, alertas, enviosHojeRes, contingenciasRes] = await Promise.all([
       listarChips(signal),
       listarAlertas(signal),
+      // Mesma definição de "hoje" do quadro de rodízio: dia de Brasília, só o que saiu.
       supabase
         .from("wa_envios")
         .select("instancia_id, enviado_em")
         .eq("org_id", context.orgId)
-        .gte("enviado_em", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()),
+        .in("status", STATUS_ENVIADO)
+        .gte(
+          "accepted_at",
+          new Date(instanteBrasilia(dataBrasilia(new Date()), "00:00")).toISOString(),
+        ),
       waChips<{
         contingencia: { id: string; backup_instance_id: string; status: string } | null;
       }>({ acao: "listar_contingencia" }, signal),
@@ -730,10 +737,11 @@ export async function obterDadosNumerosWa(signal?: AbortSignal): Promise<{
       status: activeContingency ? "configurada" : "nao_configurada",
     };
 
-    // Atividades reais mapeadas de wa_alertas ou fallback de referência
+    // Atividades reais mapeadas de wa_alertas, sem o aviso de queda que já se resolveu.
+    const vigentes = alertasVigentes(alertas, rawChips);
     const atividades: WaAtividadeRecenteItem[] =
-      alertas.length > 0
-        ? alertas.slice(0, 6).map((a: WaAlerta) => ({
+      vigentes.length > 0
+        ? vigentes.slice(0, 6).map((a: WaAlerta) => ({
             id: a.id,
             tipo:
               a.tipo === "rotacao"
@@ -1285,7 +1293,7 @@ export async function obterKpisConversasWa(
   ]);
   if (winsResult.error) throw winsResult.error;
   const conversations = allConversations.filter(
-    (row) => !["completed", "archived"].includes(row.status),
+    (row) => row.status !== "completed" && !conversaArquivada(row),
   );
   return {
     conversasAtivas: conversations.length,
@@ -2027,7 +2035,9 @@ export async function obterDadosPainelWa(): Promise<WaPainelData> {
           temConversa: false,
         };
 
-  const conversas = conversasRes.status === "fulfilled" ? conversasRes.value : [];
+  const conversas = (conversasRes.status === "fulfilled" ? conversasRes.value : []).filter(
+    (c) => !conversaArquivada(c),
+  );
   const rawCampanhas =
     campanhasRes.status === "fulfilled" && campanhasRes.value.data ? campanhasRes.value.data : [];
   const rawEnvios =
@@ -2110,7 +2120,7 @@ export async function obterDadosPainelWa(): Promise<WaPainelData> {
   const atividades: WaAtividadeRecente[] = [];
 
   // Alertas
-  for (const a of rawAlertas.slice(0, 3)) {
+  for (const a of alertasVigentes(rawAlertas, chips).slice(0, 3)) {
     atividades.push({
       id: `alerta-${a.id}`,
       tipo: "alerta",
@@ -3866,7 +3876,9 @@ export async function obterDadosRelatoriosWa(
   const selectedInstance =
     filtros?.numeroId && filtros.numeroId !== "todos" ? filtros.numeroId : null;
   const envios = (enviosRes.data ?? []).filter(
-    (row) => !selectedInstance || row.instancia_id === selectedInstance,
+    (row) =>
+      STATUS_ENVIADO.includes(row.status) &&
+      (!selectedInstance || row.instancia_id === selectedInstance),
   );
   const mensagens = (mensagensRes.data ?? []).filter(
     (row) => !selectedInstance || row.instancia_id === selectedInstance,
@@ -3927,6 +3939,26 @@ export async function obterDadosRelatoriosWa(
         cor: "emerald",
       };
     });
+
+  // Envios de números já removidos entram numa linha própria, para a tabela somar o total.
+  const atuais = new Set(chipsDb.map((chip) => chip.id));
+  const removidos = (mapa: Map<string, number>) =>
+    [...mapa].reduce((total, [id, n]) => (atuais.has(id) ? total : total + n), 0);
+  if (!selectedInstance && removidos(sentByInstance) > 0) {
+    const enviadas = removidos(sentByInstance);
+    const respostas = removidos(repliesByInstance);
+    desempenhoNumeros.push({
+      id: "removidos",
+      nome: "Números removidos",
+      numero: "histórico",
+      enviadas,
+      entregues: removidos(deliveredByInstance),
+      respostas,
+      leads: [...leadsByInstance].reduce((t, [id, l]) => (atuais.has(id) ? t : t + l.size), 0),
+      taxaResposta: (respostas / enviadas) * 100,
+      cor: "slate",
+    });
+  }
 
   const daily = new Map<string, WaDesempenhoPonto>();
   const ensureDay = (iso: string) => {

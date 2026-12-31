@@ -829,7 +829,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
             <div className="text-2xl font-black tracking-tight text-white sm:text-3xl">
               {kpis ? kpis.mensagensHoje : "…"}
             </div>
-            <div className="text-xs font-medium text-home-muted">Mensagens hoje</div>
+            <div className="text-xs font-medium text-home-muted">Disparos hoje</div>
           </div>
         </div>
 
@@ -943,7 +943,7 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
                     <th className="px-3 py-3">Número</th>
                     <th className="px-3 py-3">Status</th>
                     <th className="px-3 py-3">Função</th>
-                    <th className="px-3 py-3 text-center">Mensagens hoje</th>
+                    <th className="px-3 py-3 text-center">Disparos hoje</th>
                     <th className="px-3 py-3">Última verificação</th>
                     <th className="w-12 px-3 py-3 text-center">Ações</th>
                   </tr>
@@ -1140,8 +1140,14 @@ export function WaNumeros({ onMudou }: WaNumerosProps) {
 
           <div className="mt-3 flex items-center justify-between text-[11px] text-home-muted border-t border-white/5 pt-3">
             <div>
-              Mostrando <span className="text-white font-bold">{chipsFiltrados.length}</span>{" "}
-              instâncias ativas
+              {carregando && chips.length === 0 ? (
+                "Carregando os números..."
+              ) : (
+                <>
+                  Mostrando <span className="text-white font-bold">{chipsFiltrados.length}</span>{" "}
+                  instâncias ativas
+                </>
+              )}
             </div>
             <div className="flex items-center gap-1">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
